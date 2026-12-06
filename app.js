@@ -35,6 +35,12 @@ const state = {
   compareP2: "",
   compareFormat: "all",
 
+  // Multi-Player Side-by-Side Comparison (FC Mobile style, max 4)
+  multiCompareIds: [],
+  multiCompareFormat: "all",
+  playersListCache: {},
+  playerDossierCache: {},
+
   // Rankings & Leaderboards
   rankingsData: null,
   rankingsScope: "international",
@@ -782,6 +788,11 @@ function switchTab(tabId) {
     btn.classList.toggle("active", btn.dataset.tab === tabId);
   });
 
+  // Update Navigation Drawer Buttons
+  document.querySelectorAll(".nav-drawer-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tabId);
+  });
+
   // Update Sections
   document.querySelectorAll(".tab-section").forEach((sec) => {
     sec.classList.toggle("hidden", sec.id !== `tab-${tabId}`);
@@ -1301,61 +1312,65 @@ async function openScorecardModal(matchId) {
             Innings ${innNumber}: ${teamTitle} — ${runs}/${wkts} (${totalOvers} ov)
           </div>
           
-          <table class="card-table">
-            <thead>
-              <tr>
-                <th>Batter</th>
-                <th>Dismissal</th>
-                <th style="text-align: right;">R</th>
-                <th style="text-align: right;">B</th>
-                <th style="text-align: right;">4s</th>
-                <th style="text-align: right;">6s</th>
-                <th style="text-align: right;">SR</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${batCard.length > 0 ? batCard.map((b) => `
+          <div class="table-scroll-wrap">
+            <table class="card-table">
+              <thead>
                 <tr>
-                  <td style="font-weight: 600; color: #fff;">${b.name || b.playerName || "Batter"}</td>
-                  <td style="color: var(--text-muted); font-size: 12px;">${b.dismissal || "not out"}</td>
-                  <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${b.runs ?? 0}</td>
-                  <td style="text-align: right; color: var(--text-muted);">${b.balls ?? 0}</td>
-                  <td style="text-align: right;">${b.fours ?? 0}</td>
-                  <td style="text-align: right;">${b.sixes ?? 0}</td>
-                  <td style="text-align: right; font-family: var(--font-mono);">${b.strikeRate ?? (b.balls > 0 ? ((b.runs / b.balls) * 100).toFixed(1) : "0.0")}</td>
+                  <th>Batter</th>
+                  <th>Dismissal</th>
+                  <th style="text-align: right;">R</th>
+                  <th style="text-align: right;">B</th>
+                  <th style="text-align: right;">4s</th>
+                  <th style="text-align: right;">6s</th>
+                  <th style="text-align: right;">SR</th>
                 </tr>
-              `).join("") : `
-                <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 12px;">Batting records not recorded</td></tr>
-              `}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                ${batCard.length > 0 ? batCard.map((b) => `
+                  <tr>
+                    <td style="font-weight: 600; color: #fff;">${b.name || b.playerName || "Batter"}</td>
+                    <td style="color: var(--text-muted); font-size: 12px;">${b.dismissal || "not out"}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${b.runs ?? 0}</td>
+                    <td style="text-align: right; color: var(--text-muted);">${b.balls ?? 0}</td>
+                    <td style="text-align: right;">${b.fours ?? 0}</td>
+                    <td style="text-align: right;">${b.sixes ?? 0}</td>
+                    <td style="text-align: right; font-family: var(--font-mono);">${b.strikeRate ?? (b.balls > 0 ? ((b.runs / b.balls) * 100).toFixed(1) : "0.0")}</td>
+                  </tr>
+                `).join("") : `
+                  <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 12px;">Batting records not recorded</td></tr>
+                `}
+              </tbody>
+            </table>
+          </div>
 
-          <table class="card-table" style="margin-top: 14px;">
-            <thead>
-              <tr>
-                <th>Bowler</th>
-                <th style="text-align: right;">O</th>
-                <th style="text-align: right;">M</th>
-                <th style="text-align: right;">R</th>
-                <th style="text-align: right;">W</th>
-                <th style="text-align: right;">Econ</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${bowlCard.length > 0 ? bowlCard.map((w) => `
+          <div class="table-scroll-wrap" style="margin-top: 14px;">
+            <table class="card-table">
+              <thead>
                 <tr>
-                  <td style="font-weight: 600; color: #fff;">${w.name || w.bowlerName || "Bowler"}</td>
-                  <td style="text-align: right;">${formatCricketOvers(w.overs, w.balls)}</td>
-                  <td style="text-align: right; color: var(--text-muted);">${w.maidens ?? 0}</td>
-                  <td style="text-align: right;">${w.runs ?? w.runsConceded ?? 0}</td>
-                  <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${w.wickets ?? 0}</td>
-                  <td style="text-align: right; font-family: var(--font-mono);">${w.economy ?? (w.overs > 0 ? (w.runs / w.overs).toFixed(2) : "0.00")}</td>
+                  <th>Bowler</th>
+                  <th style="text-align: right;">O</th>
+                  <th style="text-align: right;">M</th>
+                  <th style="text-align: right;">R</th>
+                  <th style="text-align: right;">W</th>
+                  <th style="text-align: right;">Econ</th>
                 </tr>
-              `).join("") : `
-                <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 12px;">No bowling figures recorded</td></tr>
-              `}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                ${bowlCard.length > 0 ? bowlCard.map((w) => `
+                  <tr>
+                    <td style="font-weight: 600; color: #fff;">${w.name || w.bowlerName || "Bowler"}</td>
+                    <td style="text-align: right;">${formatCricketOvers(w.overs, w.balls)}</td>
+                    <td style="text-align: right; color: var(--text-muted);">${w.maidens ?? 0}</td>
+                    <td style="text-align: right;">${w.runs ?? w.runsConceded ?? 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${w.wickets ?? 0}</td>
+                    <td style="text-align: right; font-family: var(--font-mono);">${w.economy ?? (w.overs > 0 ? (w.runs / w.overs).toFixed(2) : "0.00")}</td>
+                  </tr>
+                `).join("") : `
+                  <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 12px;">No bowling figures recorded</td></tr>
+                `}
+              </tbody>
+            </table>
+          </div>
         </div>
       `;
     }
@@ -1445,6 +1460,12 @@ async function loadPlayers() {
     if (!data.success) throw new Error(data.error);
 
     state.playersTotalPages = data.totalPages || 1;
+    updateActiveFilterBadge();
+    const metaEl = document.getElementById("playersResultsMeta");
+    if (metaEl) {
+      const total = data.total != null ? data.total : (data.players || []).length;
+      metaEl.textContent = `${total.toLocaleString()} players`;
+    }
     renderPlayers(data.players || []);
     renderPagination(data.page, data.totalPages);
   } catch (err) {
@@ -1465,6 +1486,8 @@ function renderPlayers(players) {
   }
 
   grid.innerHTML = players.map((p) => {
+    state.playersListCache[p.id] = p;
+    const isCompared = state.multiCompareIds.includes(Number(p.id));
     const formattedArch = (p.archetype || "").replace(/_/g, " ").toUpperCase();
     const activeTraits = Object.entries(p.traits || {})
       .filter(([_, val]) => Boolean(val))
@@ -1475,7 +1498,7 @@ function renderPlayers(players) {
       : "";
 
     return `
-      <div class="player-card" onclick="openPlayerModal(${p.id})">
+      <div class="player-card ${isCompared ? "in-compare" : ""}" data-player-id="${p.id}" onclick="openPlayerModal(${p.id})">
         <div class="player-card-header">
           <div class="player-name-col">
             <span class="player-card-name">${escapeHtml(p.name)}</span>
@@ -1527,9 +1550,10 @@ function renderPlayers(players) {
           <span>Wkts: <strong style="color: #fff;">${p.stats.wickets}</strong></span>
         </div>
 
-        <div style="margin-top: 10px; display: flex; gap: 8px;" onclick="event.stopPropagation()">
+        <div style="margin-top: 10px; display: flex; gap: 6px;" onclick="event.stopPropagation()">
           <button class="card-action-btn-sm" onclick="openPlayerModal(${p.id}, 'overview')">📊 Profile</button>
-          <button class="card-action-btn-sm matchup" onclick="openPlayerModal(${p.id}, 'matchups')">⚔️ vs Opponents</button>
+          <button class="card-action-btn-sm matchup" onclick="openPlayerModal(${p.id}, 'matchups')">⚔️ vs Opp</button>
+          <button class="card-action-btn-sm compare-btn ${isCompared ? "selected" : ""}" data-compare-id="${p.id}" onclick="toggleMultiCompare(${p.id})">${isCompared ? "✓ Added" : "+ Compare"}</button>
         </div>
       </div>
     `;
@@ -3501,199 +3525,215 @@ async function openPlayerModal(playerId, defaultSection = "overview") {
     const perfs = data.recentPerformances || [];
     const vsTeams = data.vsTeams || [];
     window._currentModalVsTeams = vsTeams;
+    state.playerDossierCache[playerId] = data;
 
     modalTitle.textContent = `${p.name} (${p.country})`;
 
     const teamsBadges = (p.currentTeams && p.currentTeams.length > 0)
-      ? `<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">${p.currentTeams.map(t => `<span class="team-badge-pill">🛡️ ${escapeHtml(t.name)}</span>`).join("")}</div>`
+      ? `<div style="display: flex; flex-wrap: wrap; gap: 6px;">${p.currentTeams.map(t => `<span class="team-badge-pill">🛡️ ${escapeHtml(t.name)}</span>`).join("")}</div>`
       : "";
+    const isCompared = state.multiCompareIds.includes(Number(p.id));
 
     modalBody.innerHTML = `
-      <div class="dossier-hero">
-        <div class="overall-rating-badge" style="width: 64px; height: 64px;">
-          <span class="rating-num" style="font-size: 26px;">${p.overallRating}</span>
-          <span class="rating-lbl">OVR</span>
-        </div>
-        <div>
-          <div class="dossier-name">${escapeHtml(p.name)}</div>
-          <div class="dossier-sub">${escapeHtml(p.nationality || p.country)} • ${(p.archetype || "").replace(/_/g, " ").toUpperCase()} • Age ${p.age}</div>
-          ${teamsBadges}
-          <div style="font-size: 13px; color: var(--accent-gold); margin-top: 4px;">
-            Batting: ${(p.battingStyle || "").replace(/_/g, " ")} | Bowling: ${(p.bowlingStyle || "").replace(/_/g, " ")}
-          </div>
-        </div>
-      </div>
-
-      <!-- Dossier Sub-Nav Tab Bar -->
-      <div class="dossier-tab-bar">
-        <button class="dossier-tab-btn" id="dossierBtn-overview" onclick="switchDossierSection('overview')">📋 Career Overview</button>
-        <button class="dossier-tab-btn" id="dossierBtn-matchups" onclick="switchDossierSection('matchups')">⚔️ Opposition Matchups (${vsTeams.length})</button>
-        <button class="dossier-tab-btn" id="dossierBtn-traits" onclick="switchDossierSection('traits')">🧬 Archetype & Traits</button>
-        <button class="dossier-tab-btn" id="dossierBtn-recent" onclick="switchDossierSection('recent')">⚡ Recent Innings (${perfs.length})</button>
-      </div>
-
-      <!-- SECTION 1: OVERVIEW & CAREER STATS -->
-      <div id="dossierSec-overview" class="dossier-section">
-        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px;">
-          <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Batting Rating</span><span class="metric-val">${p.battingRating}</span></div>
-          <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Bowling Rating</span><span class="metric-val">${p.bowlingRating}</span></div>
-          <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Fielding Rating</span><span class="metric-val">${p.fieldingRating}</span></div>
-          <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Captaincy Rating</span><span class="metric-val">${p.captaincyRating}</span></div>
-        </div>
-
-        <div class="innings-section-title">Career Statistics Across Formats</div>
-        <table class="card-table">
-          <thead>
-            <tr>
-              <th>Format</th>
-              <th style="text-align: right;">Mat</th>
-              <th style="text-align: right;">Runs</th>
-              <th style="text-align: right;">HS</th>
-              <th style="text-align: right; color: var(--accent-green);">Bat Avg</th>
-              <th style="text-align: right;">SR</th>
-              <th style="text-align: right;">100s/50s</th>
-              <th style="text-align: right;">Wickets</th>
-              <th style="text-align: right; color: var(--accent-cyan);">Bowl Avg</th>
-              <th style="text-align: right;">Econ</th>
-              <th style="text-align: right;">Best Bowling</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="font-weight: 700; color: #fff;">Short Formats (T20/10/5)</td>
-              <td style="text-align: right;">${p.careerMatches || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${(p.careerRuns || 0).toLocaleString()}</td>
-              <td style="text-align: right;">${p.careerHighestScore || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-green); font-family: var(--font-heading); font-size: 14px;">${p.careerBattingAvg || "-"}</td>
-              <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.careerStrikeRate || "-"}</td>
-              <td style="text-align: right; color: var(--text-muted);">${p.careerHundreds || 0} / ${p.careerFifties || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${p.careerWickets || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-cyan); font-family: var(--font-heading); font-size: 14px;">${p.careerBowlingAvg || "-"}</td>
-              <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.careerEconomy || "-"}</td>
-              <td style="text-align: right; font-weight: 600;">${(p.careerBestFiguresWickets > 0 || p.careerBestFiguresRuns > 0) ? `${p.careerBestFiguresWickets || 0}/${p.careerBestFiguresRuns || 0}` : "-"}</td>
-            </tr>
-            <tr>
-              <td style="font-weight: 700; color: #fff;">One Day Internationals (ODI)</td>
-              <td style="text-align: right;">${p.odiMatches || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${(p.odiRuns || 0).toLocaleString()}</td>
-              <td style="text-align: right;">${p.odiHighestScore || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-green); font-family: var(--font-heading); font-size: 14px;">${p.odiBattingAvg || "-"}</td>
-              <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.odiStrikeRate || "-"}</td>
-              <td style="text-align: right; color: var(--text-muted);">${p.odiHundreds || 0} / ${p.odiFifties || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${p.odiWickets || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-cyan); font-family: var(--font-heading); font-size: 14px;">${p.odiBowlingAvg || "-"}</td>
-              <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.odiEconomy || "-"}</td>
-              <td style="text-align: right; font-weight: 600;">${(p.odiBestFiguresWickets > 0 || p.odiBestFiguresRuns > 0) ? `${p.odiBestFiguresWickets || 0}/${p.odiBestFiguresRuns || 0}` : "-"}</td>
-            </tr>
-            <tr>
-              <td style="font-weight: 700; color: #fff;">Test Matches</td>
-              <td style="text-align: right;">${p.testMatches || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${(p.testRuns || 0).toLocaleString()}</td>
-              <td style="text-align: right;">${p.testHighestScore || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-green); font-family: var(--font-heading); font-size: 14px;">${p.testBattingAvg || "-"}</td>
-              <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.testStrikeRate || "-"}</td>
-              <td style="text-align: right; color: var(--text-muted);">${p.testHundreds || 0} / ${p.testFifties || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${p.testWickets || 0}</td>
-              <td style="text-align: right; font-weight: 700; color: var(--accent-cyan); font-family: var(--font-heading); font-size: 14px;">${p.testBowlingAvg || "-"}</td>
-              <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.testEconomy || "-"}</td>
-              <td style="text-align: right; font-weight: 600;">${(p.testBestFiguresWickets > 0 || p.testBestFiguresRuns > 0) ? `${p.testBestFiguresWickets || 0}/${p.testBestFiguresRuns || 0}` : "-"}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- SECTION 2: OPPOSITION MATCHUPS & HEAD TO HEAD -->
-      <div id="dossierSec-matchups" class="dossier-section" style="display: none;">
-        ${vsTeams.length > 0 ? `
-          <div class="vs-teams-header">
-            <div class="innings-section-title" style="margin: 0;">⚔️ Opposition Matchups & Head-to-Head</div>
-            <select id="vsTeamSelect" class="vs-team-select" onchange="renderVsTeamCard(this.value)">
-              <option value="ALL">All Oppositions Combined (${vsTeams.length} Opponents)</option>
-              ${vsTeams.map(vt => `<option value="${escapeHtml(vt.teamName)}">vs ${escapeHtml(vt.teamName)} (${vt.matches} Mat, ${vt.batting.runs} R, ${vt.bowling.wickets} W)</option>`).join("")}
-            </select>
-          </div>
-          <div id="vsTeamMatchupCardContainer">
-            ${renderVsTeamMatchupCardHtml(vsTeams, "ALL")}
-          </div>
-
-          <div style="margin-top: 10px; margin-bottom: 8px; font-size: 11.5px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center;">
-            <span>Showing records across all ${vsTeams.length} opponent teams. Click any team row to inspect full head-to-head breakdown.</span>
-          </div>
-
-          <div style="overflow-x: auto; max-height: 280px; overflow-y: auto;">
-            <table class="card-table">
-              <thead>
-                <tr>
-                  <th>Opposition Team</th>
-                  <th style="text-align: right;">Mat</th>
-                  <th style="text-align: right;">Inn</th>
-                  <th style="text-align: right;">Runs</th>
-                  <th style="text-align: right;">HS</th>
-                  <th style="text-align: right; color: var(--accent-green);">Bat Avg</th>
-                  <th style="text-align: right;">SR</th>
-                  <th style="text-align: right;">100/50</th>
-                  <th style="text-align: right;">Wkts</th>
-                  <th style="text-align: right; color: var(--accent-cyan);">Bowl Avg</th>
-                  <th style="text-align: right;">Econ</th>
-                  <th style="text-align: right;">BBI</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${vsTeams.map(vt => `
-                  <tr class="clickable-row" onclick="selectVsTeamRow('${escapeHtml(vt.teamName)}')" id="vs-row-${escapeHtml(vt.teamName).replace(/[^a-zA-Z0-9]/g, '_')}">
-                    <td style="font-weight: 700; color: #fff;">${escapeHtml(vt.teamName)}</td>
-                    <td style="text-align: right;">${vt.matches}</td>
-                    <td style="text-align: right;">${vt.batting.innings}</td>
-                    <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${vt.batting.runs.toLocaleString()}</td>
-                    <td style="text-align: right;">${vt.batting.highestScore}</td>
-                    <td style="text-align: right; font-weight: 600; color: var(--accent-green);">${vt.batting.average}</td>
-                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12px;">${vt.batting.strikeRate}</td>
-                    <td style="text-align: right; color: var(--text-muted);">${vt.batting.hundreds}/${vt.batting.fifties}</td>
-                    <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${vt.bowling.wickets}</td>
-                    <td style="text-align: right; font-weight: 600; color: var(--accent-cyan);">${vt.bowling.average}</td>
-                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12px;">${vt.bowling.economy}</td>
-                    <td style="text-align: right; font-weight: 600;">${vt.bowling.bestFigures}</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        ` : `
-          <div class="innings-section-title" style="margin-top: 10px;">⚔️ Opposition Head-to-Head & Matchup Stats</div>
-          <div style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--text-muted);">
-            No match innings records found for this player against registered teams.
-          </div>
-        `}
-      </div>
-
-      <!-- SECTION 3: TRAITS & ARCHETYPE -->
-      <div id="dossierSec-traits" class="dossier-section" style="display: none;">
-        <div class="innings-section-title" style="margin-top: 6px;">Player Archetype & Traits</div>
-        <div class="dossier-traits-container">
-          ${renderDossierTraits(p.traits)}
-        </div>
-      </div>
-
-      <!-- SECTION 4: RECENT INNINGS -->
-      <div id="dossierSec-recent" class="dossier-section" style="display: none;">
-        ${perfs.length > 0 ? `
-          <div class="innings-section-title" style="margin-top: 6px;">Recent Match Contributions</div>
-          <div style="display: flex; flex-direction: column; gap: 8px;">
-            ${perfs.map(perf => `
-              <div style="background: rgba(0,0,0,0.2); padding: 10px 14px; border-radius: var(--radius-sm); display: flex; justify-content: space-between; align-items: center; font-size: 13px;">
-                <span><strong>${escapeHtml(perf.opponent)}</strong> (${perf.format})</span>
-                <span>
-                  ${perf.batting ? `Bat: <strong style="color: var(--accent-gold);">${perf.batting.runs} (${perf.batting.balls}b)</strong>` : ""}
-                  ${perf.bowling ? `Bowl: <strong style="color: var(--accent-crimson);">${perf.bowling.wickets}/${perf.bowling.runs} (${perf.bowling.overs} ov)</strong>` : ""}
-                </span>
+      <div class="dossier-layout">
+        <!-- Responsive Dossier Sidebar (Left rail on laptop/desktop, top panel on tablet/mobile) -->
+        <aside class="dossier-sidebar">
+          <div class="dossier-hero-compact">
+            <div class="dossier-hero-top">
+              <div class="overall-rating-badge" style="width: 54px; height: 54px; flex-shrink: 0;">
+                <span class="rating-num" style="font-size: 22px;">${p.overallRating}</span>
+                <span class="rating-lbl">OVR</span>
               </div>
-            `).join("")}
+              <div style="min-width: 0;">
+                <div class="dossier-name">${escapeHtml(p.name)}</div>
+                <div class="dossier-sub">${escapeHtml(p.nationality || p.country)} • ${(p.archetype || "").replace(/_/g, " ").toUpperCase()} • Age ${p.age}</div>
+              </div>
+            </div>
+            ${teamsBadges}
+            <div class="dossier-styles-line">
+              Bat: ${(p.battingStyle || "").replace(/_/g, " ")} | Bowl: ${(p.bowlingStyle || "").replace(/_/g, " ")}
+            </div>
+            <button type="button" id="dossierCompareAddBtn" class="dossier-compare-add-btn ${isCompared ? "selected" : ""}" onclick="toggleMultiCompare(${p.id}); updateDossierCompareBtn(${p.id});">
+              ${isCompared ? `✓ In Compare (${state.multiCompareIds.length}/4)` : "⚖️ + Add to Compare (Max 4)"}
+            </button>
           </div>
-        ` : `
-          <div style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--text-muted); margin-top: 6px;">
-            No recent match appearances on record.
+
+          <div class="dossier-tab-bar" role="tablist" aria-label="Player Dossier Sections">
+            <button class="dossier-tab-btn" id="dossierBtn-overview" onclick="switchDossierSection('overview')">📋 Career Overview</button>
+            <button class="dossier-tab-btn" id="dossierBtn-matchups" onclick="switchDossierSection('matchups')">⚔️ Opposition Matchups (${vsTeams.length})</button>
+            <button class="dossier-tab-btn" id="dossierBtn-traits" onclick="switchDossierSection('traits')">🧬 Archetype &amp; Traits</button>
+            <button class="dossier-tab-btn" id="dossierBtn-recent" onclick="switchDossierSection('recent')">⚡ Recent Innings (${perfs.length})</button>
           </div>
-        `}
+        </aside>
+
+        <!-- Scrollable Section Content Pane -->
+        <div class="dossier-content-pane">
+          <!-- SECTION 1: OVERVIEW & CAREER STATS -->
+          <div id="dossierSec-overview" class="dossier-section">
+            <div class="dossier-ratings-grid">
+              <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Batting</span><span class="metric-val">${p.battingRating}</span></div>
+              <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Bowling</span><span class="metric-val">${p.bowlingRating}</span></div>
+              <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Fielding</span><span class="metric-val">${p.fieldingRating}</span></div>
+              <div class="rating-metric" style="padding: 10px;"><span class="metric-name">Captaincy</span><span class="metric-val">${p.captaincyRating}</span></div>
+            </div>
+
+            <div class="innings-section-title">Career Statistics Across Formats</div>
+            <div class="table-scroll-wrap">
+              <table class="card-table">
+                <thead>
+                  <tr>
+                    <th>Format</th>
+                    <th style="text-align: right;">Mat</th>
+                    <th style="text-align: right;">Runs</th>
+                    <th style="text-align: right;">HS</th>
+                    <th style="text-align: right; color: var(--accent-green);">Bat Avg</th>
+                    <th style="text-align: right;">SR</th>
+                    <th style="text-align: right;">100s/50s</th>
+                    <th style="text-align: right;">Wickets</th>
+                    <th style="text-align: right; color: var(--accent-cyan);">Bowl Avg</th>
+                    <th style="text-align: right;">Econ</th>
+                    <th style="text-align: right;">Best Bowling</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td style="font-weight: 700; color: #fff;">Short Formats (T20/10/5)</td>
+                    <td style="text-align: right;">${p.careerMatches || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${(p.careerRuns || 0).toLocaleString()}</td>
+                    <td style="text-align: right;">${p.careerHighestScore || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-green); font-family: var(--font-heading); font-size: 14px;">${p.careerBattingAvg || "-"}</td>
+                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.careerStrikeRate || "-"}</td>
+                    <td style="text-align: right; color: var(--text-muted);">${p.careerHundreds || 0} / ${p.careerFifties || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${p.careerWickets || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-cyan); font-family: var(--font-heading); font-size: 14px;">${p.careerBowlingAvg || "-"}</td>
+                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.careerEconomy || "-"}</td>
+                    <td style="text-align: right; font-weight: 600;">${(p.careerBestFiguresWickets > 0 || p.careerBestFiguresRuns > 0) ? `${p.careerBestFiguresWickets || 0}/${p.careerBestFiguresRuns || 0}` : "-"}</td>
+                  </tr>
+                  <tr>
+                    <td style="font-weight: 700; color: #fff;">One Day Internationals (ODI)</td>
+                    <td style="text-align: right;">${p.odiMatches || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${(p.odiRuns || 0).toLocaleString()}</td>
+                    <td style="text-align: right;">${p.odiHighestScore || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-green); font-family: var(--font-heading); font-size: 14px;">${p.odiBattingAvg || "-"}</td>
+                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.odiStrikeRate || "-"}</td>
+                    <td style="text-align: right; color: var(--text-muted);">${p.odiHundreds || 0} / ${p.odiFifties || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${p.odiWickets || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-cyan); font-family: var(--font-heading); font-size: 14px;">${p.odiBowlingAvg || "-"}</td>
+                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.odiEconomy || "-"}</td>
+                    <td style="text-align: right; font-weight: 600;">${(p.odiBestFiguresWickets > 0 || p.odiBestFiguresRuns > 0) ? `${p.odiBestFiguresWickets || 0}/${p.odiBestFiguresRuns || 0}` : "-"}</td>
+                  </tr>
+                  <tr>
+                    <td style="font-weight: 700; color: #fff;">Test Matches</td>
+                    <td style="text-align: right;">${p.testMatches || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${(p.testRuns || 0).toLocaleString()}</td>
+                    <td style="text-align: right;">${p.testHighestScore || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-green); font-family: var(--font-heading); font-size: 14px;">${p.testBattingAvg || "-"}</td>
+                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.testStrikeRate || "-"}</td>
+                    <td style="text-align: right; color: var(--text-muted);">${p.testHundreds || 0} / ${p.testFifties || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${p.testWickets || 0}</td>
+                    <td style="text-align: right; font-weight: 700; color: var(--accent-cyan); font-family: var(--font-heading); font-size: 14px;">${p.testBowlingAvg || "-"}</td>
+                    <td style="text-align: right; font-family: var(--font-mono); font-size: 12.5px;">${p.testEconomy || "-"}</td>
+                    <td style="text-align: right; font-weight: 600;">${(p.testBestFiguresWickets > 0 || p.testBestFiguresRuns > 0) ? `${p.testBestFiguresWickets || 0}/${p.testBestFiguresRuns || 0}` : "-"}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SECTION 2: OPPOSITION MATCHUPS & HEAD TO HEAD -->
+          <div id="dossierSec-matchups" class="dossier-section" style="display: none;">
+            ${vsTeams.length > 0 ? `
+              <div class="vs-teams-header" style="margin-top: 0;">
+                <div class="innings-section-title" style="margin: 0;">⚔️ Opposition Matchups &amp; Head-to-Head</div>
+                <select id="vsTeamSelect" class="vs-team-select" onchange="renderVsTeamCard(this.value)">
+                  <option value="ALL">All Oppositions Combined (${vsTeams.length} Opponents)</option>
+                  ${vsTeams.map(vt => `<option value="${escapeHtml(vt.teamName)}">vs ${escapeHtml(vt.teamName)} (${vt.matches} Mat, ${vt.batting.runs} R, ${vt.bowling.wickets} W)</option>`).join("")}
+                </select>
+              </div>
+              <div id="vsTeamMatchupCardContainer">
+                ${renderVsTeamMatchupCardHtml(vsTeams, "ALL")}
+              </div>
+
+              <div style="margin-top: 10px; margin-bottom: 8px; font-size: 11.5px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center;">
+                <span>Showing records across all ${vsTeams.length} opponent teams. Click any team row to inspect full head-to-head breakdown.</span>
+              </div>
+
+              <div class="table-scroll-wrap" style="max-height: 300px; overflow-y: auto;">
+                <table class="card-table">
+                  <thead>
+                    <tr>
+                      <th>Opposition Team</th>
+                      <th style="text-align: right;">Mat</th>
+                      <th style="text-align: right;">Inn</th>
+                      <th style="text-align: right;">Runs</th>
+                      <th style="text-align: right;">HS</th>
+                      <th style="text-align: right; color: var(--accent-green);">Bat Avg</th>
+                      <th style="text-align: right;">SR</th>
+                      <th style="text-align: right;">100/50</th>
+                      <th style="text-align: right;">Wkts</th>
+                      <th style="text-align: right; color: var(--accent-cyan);">Bowl Avg</th>
+                      <th style="text-align: right;">Econ</th>
+                      <th style="text-align: right;">BBI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${vsTeams.map(vt => `
+                      <tr class="clickable-row" onclick="selectVsTeamRow('${escapeHtml(vt.teamName)}')" id="vs-row-${escapeHtml(vt.teamName).replace(/[^a-zA-Z0-9]/g, '_')}">
+                        <td style="font-weight: 700; color: #fff;">${escapeHtml(vt.teamName)}</td>
+                        <td style="text-align: right;">${vt.matches}</td>
+                        <td style="text-align: right;">${vt.batting.innings}</td>
+                        <td style="text-align: right; font-weight: 700; color: var(--accent-gold);">${vt.batting.runs.toLocaleString()}</td>
+                        <td style="text-align: right;">${vt.batting.highestScore}</td>
+                        <td style="text-align: right; font-weight: 600; color: var(--accent-green);">${vt.batting.average}</td>
+                        <td style="text-align: right; font-family: var(--font-mono); font-size: 12px;">${vt.batting.strikeRate}</td>
+                        <td style="text-align: right; color: var(--text-muted);">${vt.batting.hundreds}/${vt.batting.fifties}</td>
+                        <td style="text-align: right; font-weight: 700; color: var(--accent-crimson);">${vt.bowling.wickets}</td>
+                        <td style="text-align: right; font-weight: 600; color: var(--accent-cyan);">${vt.bowling.average}</td>
+                        <td style="text-align: right; font-family: var(--font-mono); font-size: 12px;">${vt.bowling.economy}</td>
+                        <td style="text-align: right; font-weight: 600;">${vt.bowling.bestFigures}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `
+              <div class="innings-section-title">⚔️ Opposition Head-to-Head &amp; Matchup Stats</div>
+              <div style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--text-muted);">
+                No match innings records found for this player against registered teams.
+              </div>
+            `}
+          </div>
+
+          <!-- SECTION 3: TRAITS & ARCHETYPE -->
+          <div id="dossierSec-traits" class="dossier-section" style="display: none;">
+            <div class="innings-section-title">Player Archetype &amp; Traits</div>
+            <div class="dossier-traits-container">
+              ${renderDossierTraits(p.traits)}
+            </div>
+          </div>
+
+          <!-- SECTION 4: RECENT INNINGS -->
+          <div id="dossierSec-recent" class="dossier-section" style="display: none;">
+            ${perfs.length > 0 ? `
+              <div class="innings-section-title">Recent Match Contributions</div>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                ${perfs.map(perf => `
+                  <div class="dossier-recent-row">
+                    <span><strong>${escapeHtml(perf.opponent)}</strong> (${perf.format})</span>
+                    <span>
+                      ${perf.batting ? `Bat: <strong style="color: var(--accent-gold);">${perf.batting.runs} (${perf.batting.balls}b)</strong>` : ""}
+                      ${perf.bowling ? `Bowl: <strong style="color: var(--accent-crimson);">${perf.bowling.wickets}/${perf.bowling.runs} (${perf.bowling.overs} ov)</strong>` : ""}
+                    </span>
+                  </div>
+                `).join("")}
+              </div>
+            ` : `
+              <div style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--text-muted);">
+                No recent match appearances on record.
+              </div>
+            `}
+          </div>
+        </div>
       </div>
     `;
 
@@ -3738,5 +3778,700 @@ window.addEventListener("click", (e) => {
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.add("hidden"));
+    closeNavDrawer();
+    closePlayersSidebar();
   }
 });
+
+
+// -----------------------------------------------------------------------------
+// Responsive Navigation Drawer & Player Filter Sidebar Controls
+// -----------------------------------------------------------------------------
+function toggleNavDrawer() {
+  const drawer = document.getElementById("navDrawer");
+  const backdrop = document.getElementById("navDrawerBackdrop");
+  const toggleBtn = document.getElementById("navDrawerToggle");
+  if (!drawer || !backdrop) return;
+  const isOpen = drawer.classList.toggle("open");
+  backdrop.classList.toggle("hidden", !isOpen);
+  if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(isOpen));
+}
+
+function closeNavDrawer() {
+  const drawer = document.getElementById("navDrawer");
+  const backdrop = document.getElementById("navDrawerBackdrop");
+  const toggleBtn = document.getElementById("navDrawerToggle");
+  if (drawer) drawer.classList.remove("open");
+  if (backdrop) backdrop.classList.add("hidden");
+  if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "false");
+}
+
+function togglePlayersSidebar() {
+  const workspace = document.getElementById("playersWorkspace");
+  const sidebar = document.getElementById("playersFilterSidebar");
+  const backdrop = document.getElementById("playersSidebarBackdrop");
+  if (!sidebar) return;
+
+  if (window.innerWidth <= 1024) {
+    const isOpen = sidebar.classList.toggle("open");
+    if (backdrop) backdrop.classList.toggle("hidden", !isOpen);
+  } else if (workspace) {
+    workspace.classList.toggle("sidebar-collapsed");
+  }
+}
+
+function closePlayersSidebar() {
+  const sidebar = document.getElementById("playersFilterSidebar");
+  const backdrop = document.getElementById("playersSidebarBackdrop");
+  if (sidebar) sidebar.classList.remove("open");
+  if (backdrop) backdrop.classList.add("hidden");
+}
+
+function updateActiveFilterBadge() {
+  const badge = document.getElementById("activeFilterCountBadge");
+  if (!badge) return;
+  let count = 0;
+  if (state.playerCountryFilter && state.playerCountryFilter !== "All") count++;
+  if (state.playerTeamFilter && state.playerTeamFilter !== "All") count++;
+  if (state.playerRoleFilter && state.playerRoleFilter !== "All") count++;
+  if (state.playerTierFilter && state.playerTierFilter !== "All") count++;
+  if (state.playerTraitFilter && state.playerTraitFilter !== "All") count++;
+  if (state.playerBowlingStyleFilter && state.playerBowlingStyleFilter !== "All") count++;
+  if (state.playerBattingStyleFilter && state.playerBattingStyleFilter !== "All") count++;
+  if (state.playerSortBy && state.playerSortBy !== "overall") count++;
+
+  badge.textContent = String(count);
+  badge.classList.toggle("hidden", count === 0);
+}
+
+let _toastTimer = null;
+function showToast(message) {
+  const toast = document.getElementById("vcToast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.remove("hidden");
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => {
+    toast.classList.add("hidden");
+  }, 2600);
+}
+
+// -----------------------------------------------------------------------------
+// FC Mobile-Style Multi-Player Side-by-Side Comparison (Max 4 Players)
+// -----------------------------------------------------------------------------
+function toggleMultiCompare(playerId) {
+  const id = Number(playerId);
+  if (!id) return;
+
+  const idx = state.multiCompareIds.indexOf(id);
+  if (idx !== -1) {
+    state.multiCompareIds.splice(idx, 1);
+  } else {
+    if (state.multiCompareIds.length >= 4) {
+      showToast("Maximum 4 players can be compared side-by-side.");
+      return;
+    }
+    state.multiCompareIds.push(id);
+  }
+
+  renderCompareDock();
+  syncPlayerCardCompareButtons();
+}
+
+function removeFromMultiCompare(playerId) {
+  const id = Number(playerId);
+  state.multiCompareIds = state.multiCompareIds.filter(x => x !== id);
+  renderCompareDock();
+  syncPlayerCardCompareButtons();
+  const modal = document.getElementById("multiCompareModal");
+  if (modal && !modal.classList.contains("hidden")) {
+    renderMultiCompareMatrix();
+  }
+}
+
+function clearMultiCompare() {
+  state.multiCompareIds = [];
+  renderCompareDock();
+  syncPlayerCardCompareButtons();
+  const modal = document.getElementById("multiCompareModal");
+  if (modal && !modal.classList.contains("hidden")) {
+    renderMultiCompareMatrix();
+  }
+}
+
+function updateDossierCompareBtn(playerId) {
+  const btn = document.getElementById("dossierCompareAddBtn");
+  if (!btn) return;
+  const isCompared = state.multiCompareIds.includes(Number(playerId));
+  btn.classList.toggle("selected", isCompared);
+  btn.textContent = isCompared
+    ? `✓ In Compare (${state.multiCompareIds.length}/4)`
+    : "⚖️ + Add to Compare (Max 4)";
+}
+
+function syncPlayerCardCompareButtons() {
+  document.querySelectorAll(".player-card[data-player-id]").forEach(card => {
+    const id = Number(card.dataset.playerId);
+    const selected = state.multiCompareIds.includes(id);
+    card.classList.toggle("in-compare", selected);
+    const btn = card.querySelector(".compare-btn");
+    if (btn) {
+      btn.classList.toggle("selected", selected);
+      btn.textContent = selected ? "✓ Added" : "+ Compare";
+    }
+  });
+}
+
+function getComparePlayerSummary(id) {
+  if (state.playerDossierCache[id]?.player) return state.playerDossierCache[id].player;
+  if (state.playersListCache[id]) return state.playersListCache[id];
+  return null;
+}
+
+function renderCompareDock() {
+  const dock = document.getElementById("compareDock");
+  const slotsEl = document.getElementById("compareDockSlots");
+  const dockCountEl = document.getElementById("compareDockCount");
+  const headerCountEl = document.getElementById("multiCompareHeaderCount");
+
+  const count = state.multiCompareIds.length;
+  if (headerCountEl) headerCountEl.textContent = `${count}/4`;
+  if (dockCountEl) dockCountEl.textContent = String(count);
+
+  if (!dock || !slotsEl) return;
+  if (count === 0) {
+    dock.classList.add("hidden");
+    slotsEl.innerHTML = "";
+    return;
+  }
+
+  dock.classList.remove("hidden");
+  let html = "";
+  for (let i = 0; i < 4; i++) {
+    const id = state.multiCompareIds[i];
+    if (id) {
+      const p = getComparePlayerSummary(id);
+      const name = p ? p.name : `Player #${id}`;
+      const ovr = p ? p.overallRating : "-";
+      html += `
+        <div class="compare-dock-slot">
+          <span class="compare-dock-ovr">${ovr}</span>
+          <span class="compare-dock-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+          <button type="button" class="compare-dock-remove" onclick="removeFromMultiCompare(${id})" aria-label="Remove ${escapeHtml(name)}">&times;</button>
+        </div>
+      `;
+    } else {
+      html += `
+        <div class="compare-dock-slot empty" onclick="openMultiCompareModal()">
+          <span>+ Slot ${i + 1}</span>
+        </div>
+      `;
+    }
+  }
+  slotsEl.innerHTML = html;
+}
+
+async function ensurePlayersDossierLoaded(ids) {
+  const missing = ids.filter(id => !state.playerDossierCache[id]);
+  if (missing.length === 0) return;
+
+  await Promise.all(
+    missing.map(async (id) => {
+      try {
+        const res = await apiFetch(`/api/players/${id}`, { signal: AbortSignal.timeout(8000) });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.player) {
+            state.playerDossierCache[id] = data;
+          }
+        }
+      } catch (err) {
+        console.warn(`Could not load player ${id} for comparison:`, err);
+      }
+    })
+  );
+}
+
+async function openMultiCompareModal() {
+  const modal = document.getElementById("multiCompareModal");
+  const body = document.getElementById("multiCompareModalBody");
+  if (!modal || !body) return;
+
+  modal.classList.remove("hidden");
+  if (state.multiCompareIds.length > 0) {
+    body.innerHTML = `<div class="loading-state"><div class="spinner"></div><p>Loading player stats for side-by-side comparison...</p></div>`;
+    await ensurePlayersDossierLoaded(state.multiCompareIds);
+  }
+  renderMultiCompareMatrix();
+}
+
+function setMultiCompareFormat(fmt) {
+  state.multiCompareFormat = fmt;
+  renderMultiCompareMatrix();
+}
+
+function parseOversToBalls(oversVal) {
+  if (oversVal === null || oversVal === undefined || oversVal === "-") return 0;
+  const parts = String(oversVal).split(".");
+  const ov = parseInt(parts[0], 10) || 0;
+  const b = parseInt(parts[1], 10) || 0;
+  return ov * 6 + b;
+}
+
+function getPlayerFormatMetrics(id, format) {
+  const cached = state.playerDossierCache[id];
+  const p = cached?.player || state.playersListCache[id] || {};
+  const listFallback = state.playersListCache[id]?.stats;
+
+  const pickBest = (wkts, runs) => (wkts > 0 || runs > 0) ? `${wkts || 0}/${runs || 0}` : "-";
+
+  if (format === "short") {
+    return {
+      matches: Number(p.careerMatches) || 0,
+      runs: Number(p.careerRuns) || 0,
+      battingAvg: p.careerBattingAvg || "-",
+      strikeRate: p.careerStrikeRate || "-",
+      hundreds: Number(p.careerHundreds) || 0,
+      fifties: Number(p.careerFifties) || 0,
+      highestScore: Number(p.careerHighestScore) || 0,
+      wickets: Number(p.careerWickets) || 0,
+      bowlingAvg: p.careerBowlingAvg || "-",
+      economy: p.careerEconomy || "-",
+      overs: p.careerOversBowled || "0.0",
+      bestBowling: pickBest(p.careerBestFiguresWickets, p.careerBestFiguresRuns)
+    };
+  }
+
+  if (format === "odi") {
+    return {
+      matches: Number(p.odiMatches) || 0,
+      runs: Number(p.odiRuns) || 0,
+      battingAvg: p.odiBattingAvg || "-",
+      strikeRate: p.odiStrikeRate || "-",
+      hundreds: Number(p.odiHundreds) || 0,
+      fifties: Number(p.odiFifties) || 0,
+      highestScore: Number(p.odiHighestScore) || 0,
+      wickets: Number(p.odiWickets) || 0,
+      bowlingAvg: p.odiBowlingAvg || "-",
+      economy: p.odiEconomy || "-",
+      overs: p.odiOversBowled || "0.0",
+      bestBowling: pickBest(p.odiBestFiguresWickets, p.odiBestFiguresRuns)
+    };
+  }
+
+  if (format === "test") {
+    return {
+      matches: Number(p.testMatches) || 0,
+      runs: Number(p.testRuns) || 0,
+      battingAvg: p.testBattingAvg || "-",
+      strikeRate: p.testStrikeRate || "-",
+      hundreds: Number(p.testHundreds) || 0,
+      fifties: Number(p.testFifties) || 0,
+      highestScore: Number(p.testHighestScore) || 0,
+      wickets: Number(p.testWickets) || 0,
+      bowlingAvg: p.testBowlingAvg || "-",
+      economy: p.testEconomy || "-",
+      overs: p.testOversBowled || "0.0",
+      bestBowling: pickBest(p.testBestFiguresWickets, p.testBestFiguresRuns)
+    };
+  }
+
+  // "all" formats combined
+  const hasDetailed = p.careerMatches !== undefined || p.odiMatches !== undefined || p.testMatches !== undefined;
+  if (!hasDetailed && listFallback) {
+    return {
+      matches: Number(listFallback.matches) || 0,
+      runs: Number(listFallback.runs) || 0,
+      battingAvg: listFallback.battingAvg || "-",
+      strikeRate: listFallback.strikeRate || "-",
+      hundreds: Number(listFallback.hundreds) || 0,
+      fifties: Number(listFallback.fifties) || 0,
+      highestScore: Number(listFallback.highestScore) || 0,
+      wickets: Number(listFallback.wickets) || 0,
+      bowlingAvg: listFallback.bowlingAvg || "-",
+      economy: listFallback.economy || "-",
+      overs: listFallback.oversBowled || "-",
+      bestBowling: listFallback.bestBowling || "-"
+    };
+  }
+
+  const cMat = Number(p.careerMatches) || 0;
+  const oMat = Number(p.odiMatches) || 0;
+  const tMat = Number(p.testMatches) || 0;
+  const totalMatches = cMat + oMat + tMat;
+
+  const cRuns = Number(p.careerRuns) || 0;
+  const oRuns = Number(p.odiRuns) || 0;
+  const tRuns = Number(p.testRuns) || 0;
+  const totalRuns = cRuns + oRuns + tRuns;
+
+  const cBalls = Number(p.careerBallsFaced) || 0;
+  const oBalls = Number(p.odiBallsFaced) || 0;
+  const tBalls = Number(p.testBallsFaced) || 0;
+  const totalBallsFaced = cBalls + oBalls + tBalls;
+
+  const cWkts = Number(p.careerWickets) || 0;
+  const oWkts = Number(p.odiWickets) || 0;
+  const tWkts = Number(p.testWickets) || 0;
+  const totalWickets = cWkts + oWkts + tWkts;
+
+  // Estimate combined batting dismissals from format averages when not-outs aren't exposed
+  const estDismissals = (runs, avgStr, inn) => {
+    const avg = parseFloat(avgStr);
+    if (avg > 0 && runs > 0) return runs / avg;
+    return Number(inn) || 0;
+  };
+  const totalDismissals =
+    estDismissals(cRuns, p.careerBattingAvg, p.careerInnings) +
+    estDismissals(oRuns, p.odiBattingAvg, p.odiInnings) +
+    estDismissals(tRuns, p.testBattingAvg, p.testInnings);
+
+  const cBowlBalls = Number(p.careerBallsBowled) || parseOversToBalls(p.careerOversBowled);
+  const oBowlBalls = parseOversToBalls(p.odiOversBowled);
+  const tBowlBalls = parseOversToBalls(p.testOversBowled);
+  const totalBowlBalls = cBowlBalls + oBowlBalls + tBowlBalls;
+
+  const estRunsConceded = (wkts, avgStr, balls, econStr) => {
+    const bAvg = parseFloat(avgStr);
+    if (wkts > 0 && bAvg > 0) return wkts * bAvg;
+    const econ = parseFloat(econStr);
+    if (balls > 0 && econ > 0) return (balls / 6) * econ;
+    return 0;
+  };
+  const totalRunsConceded =
+    (p.careerRunsConceded != null ? Number(p.careerRunsConceded) : estRunsConceded(cWkts, p.careerBowlingAvg, cBowlBalls, p.careerEconomy)) +
+    estRunsConceded(oWkts, p.odiBowlingAvg, oBowlBalls, p.odiEconomy) +
+    estRunsConceded(tWkts, p.testBowlingAvg, tBowlBalls, p.testEconomy);
+
+  const bestCandidates = [
+    { w: Number(p.careerBestFiguresWickets) || 0, r: Number(p.careerBestFiguresRuns) || 999 },
+    { w: Number(p.odiBestFiguresWickets) || 0, r: Number(p.odiBestFiguresRuns) || 999 },
+    { w: Number(p.testBestFiguresWickets) || 0, r: Number(p.testBestFiguresRuns) || 999 },
+  ].filter(b => b.w > 0 || b.r < 999);
+  bestCandidates.sort((a, b) => (b.w - a.w) || (a.r - b.r));
+
+  return {
+    matches: totalMatches,
+    runs: totalRuns,
+    battingAvg: listFallback?.battingAvg || (totalDismissals > 0 ? (totalRuns / totalDismissals).toFixed(2) : "-"),
+    strikeRate: listFallback?.strikeRate || (totalBallsFaced > 0 ? ((totalRuns / totalBallsFaced) * 100).toFixed(1) : "-"),
+    hundreds: (Number(p.careerHundreds) || 0) + (Number(p.odiHundreds) || 0) + (Number(p.testHundreds) || 0),
+    fifties: (Number(p.careerFifties) || 0) + (Number(p.odiFifties) || 0) + (Number(p.testFifties) || 0),
+    highestScore: Math.max(Number(p.careerHighestScore) || 0, Number(p.odiHighestScore) || 0, Number(p.testHighestScore) || 0),
+    wickets: totalWickets,
+    bowlingAvg: listFallback?.bowlingAvg || (totalWickets > 0 ? (totalRunsConceded / totalWickets).toFixed(2) : "-"),
+    economy: listFallback?.economy || (totalBowlBalls > 0 ? ((totalRunsConceded / totalBowlBalls) * 6).toFixed(2) : "-"),
+    overs: formatCricketOvers(null, totalBowlBalls),
+    bestBowling: bestCandidates.length > 0 ? `${bestCandidates[0].w}/${bestCandidates[0].r}` : "-"
+  };
+}
+
+function getTierClass(ovr) {
+  const n = Number(ovr) || 0;
+  if (n >= 80) return "tier-elite";
+  if (n >= 75) return "tier-gold";
+  if (n >= 70) return "tier-silver";
+  return "";
+}
+
+function renderMultiCompareMatrix() {
+  const body = document.getElementById("multiCompareModalBody");
+  if (!body) return;
+
+  const players = state.multiCompareIds
+    .map(id => {
+      const cached = state.playerDossierCache[id];
+      const p = cached?.player || state.playersListCache[id];
+      return p ? { id, player: p, metrics: getPlayerFormatMetrics(id, state.multiCompareFormat) } : null;
+    })
+    .filter(Boolean);
+
+  const showAddSlot = players.length < 4;
+  const formatPills = [
+    { key: "all", label: "All Formats" },
+    { key: "short", label: "Short (T20/T10)" },
+    { key: "odi", label: "ODI (50-Over)" },
+    { key: "test", label: "Test Matches" }
+  ];
+
+  const toolbarHtml = `
+    <div class="mc-toolbar">
+      <div class="compare-format-pills">
+        <span class="format-filter-lbl">Format:</span>
+        ${formatPills.map(f => `
+          <button type="button" class="format-pill ${state.multiCompareFormat === f.key ? "active" : ""}" onclick="setMultiCompareFormat('${f.key}')">${f.label}</button>
+        `).join("")}
+      </div>
+      <div class="mc-toolbar-right">
+        <span class="mc-hint">${players.length}/4 players selected • Green highlights best in row</span>
+        ${players.length > 0 ? `<button type="button" class="compare-dock-clear" onclick="clearMultiCompare()">Clear All</button>` : ""}
+      </div>
+    </div>
+  `;
+
+  if (players.length === 0) {
+    body.innerHTML = `
+      ${toolbarHtml}
+      <div class="compare-placeholder-card" style="padding: 36px 20px;">
+        <div class="placeholder-icon">⚖️</div>
+        <div class="placeholder-title">Build Your 4-Player Comparison</div>
+        <div class="placeholder-desc" style="margin-bottom: 18px;">
+          Search and add up to 4 players below, or click <strong>+ Compare</strong> on any player card in Player Stats.
+        </div>
+        <div style="max-width: 360px; margin: 0 auto 18px; position: relative;">
+          <input type="text" id="mcAddSearchInput" class="mc-add-search-input" style="padding: 11px 14px; font-size: 13px;" placeholder="Search player to add (e.g. Matthew Botha, Tanay Jain)..." autocomplete="off">
+          <div id="mcAddDropdown" class="autocomplete-dropdown hidden"></div>
+        </div>
+        <div class="compare-quick-picks" style="justify-content: center;">
+          <span class="quick-pick-lbl">Quick Add Stars:</span>
+          <button type="button" class="quick-pick-btn" onclick="addPlayerByNameToMultiCompare('Matthew Botha')">+ Matthew Botha</button>
+          <button type="button" class="quick-pick-btn" onclick="addPlayerByNameToMultiCompare('Tanay Jain')">+ Tanay Jain</button>
+          <button type="button" class="quick-pick-btn" onclick="addPlayerByNameToMultiCompare('Ben Whitaker')">+ Ben Whitaker</button>
+          <button type="button" class="quick-pick-btn" onclick="addPlayerByNameToMultiCompare('Qais Farahi')">+ Qais Farahi</button>
+        </div>
+      </div>
+    `;
+    initMultiCompareSearch();
+    return;
+  }
+
+  const renderStatMatrixRow = (label, extractor, options = {}) => {
+    const { higherIsBetter = true, showBar = true, decimals = 0, formatNum = true } = options;
+    const rawValues = players.map(item => extractor(item));
+    const numValues = rawValues.map(v => {
+      if (v === null || v === undefined || v === "-" || v === "") return NaN;
+      const cleaned = String(v).replace(/[*]/g, "");
+      const parsed = parseFloat(cleaned);
+      return Number.isNaN(parsed) ? NaN : parsed;
+    });
+
+    const validNums = numValues.filter(n => !Number.isNaN(n) && (higherIsBetter || n > 0));
+    let bestVal = null;
+    if (validNums.length > 0) {
+      bestVal = higherIsBetter ? Math.max(...validNums) : Math.min(...validNums);
+    }
+    const maxForBar = validNums.length > 0 ? Math.max(...numValues.filter(n => !Number.isNaN(n)), 1) : 1;
+    const allEqual = validNums.length <= 1 || validNums.every(n => n === bestVal);
+
+    return `
+      <tr>
+        <th class="mc-sticky-col">${label}</th>
+        ${players.map((item, idx) => {
+          const raw = rawValues[idx];
+          const num = numValues[idx];
+          const isValid = !Number.isNaN(num) && (higherIsBetter || num > 0);
+          const isBest = !allEqual && isValid && bestVal !== null && num === bestVal;
+          const display = (raw === null || raw === undefined || raw === "")
+            ? "-"
+            : (typeof raw === "number" && formatNum ? raw.toLocaleString() : escapeHtml(String(raw)));
+
+          let deltaHtml = "";
+          if (!allEqual && isValid && bestVal !== null && !isBest) {
+            const diff = num - bestVal;
+            const formattedDiff = decimals > 0 ? diff.toFixed(decimals) : Math.round(diff);
+            deltaHtml = `<span class="mc-delta-badge">${diff > 0 ? `+${formattedDiff}` : formattedDiff}</span>`;
+          }
+
+          let barPct = 0;
+          if (showBar && isValid && maxForBar > 0) {
+            if (higherIsBetter) {
+              barPct = Math.min(100, Math.max(4, (num / maxForBar) * 100));
+            } else {
+              barPct = Math.min(100, Math.max(8, (bestVal / num) * 100));
+            }
+          }
+
+          return `
+            <td class="mc-cell ${isBest ? "is-best" : ""}">
+              <div class="mc-cell-val-row">
+                <span>${display}</span>
+                ${isBest ? '<span class="mc-best-badge">BEST</span>' : deltaHtml}
+              </div>
+              ${showBar && isValid ? `
+                <div class="mc-bar-track">
+                  <div class="mc-bar-fill" style="width: ${barPct}%;"></div>
+                </div>
+              ` : ""}
+            </td>
+          `;
+        }).join("")}
+        ${showAddSlot ? `<td class="mc-cell" style="color: var(--text-muted); font-size: 11px;">—</td>` : ""}
+      </tr>
+    `;
+  };
+
+  const colSpanTotal = players.length + 1 + (showAddSlot ? 1 : 0);
+
+  body.innerHTML = `
+    ${toolbarHtml}
+    <div class="mc-grid-scroll">
+      <table class="mc-matrix">
+        <colgroup>
+          <col style="width: 165px;">
+          ${players.map(() => `<col style="min-width: 185px;">`).join("")}
+          ${showAddSlot ? `<col style="min-width: 185px;">` : ""}
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="mc-sticky-col mc-header-corner">Attribute / Stat</th>
+            ${players.map(({ id, player }) => `
+              <th class="mc-player-col-th">
+                <div class="mc-player-card-head ${getTierClass(player.overallRating)}">
+                  <div class="mc-card-top-row">
+                    <div class="mc-ovr-shield">
+                      <span class="ovr-val">${player.overallRating}</span>
+                      <span class="ovr-tag">OVR</span>
+                    </div>
+                    <button type="button" class="mc-remove-btn" onclick="removeFromMultiCompare(${id})" title="Remove from comparison">&times;</button>
+                  </div>
+                  <div class="mc-player-name" onclick="closeModal('multiCompareModal'); openPlayerModal(${id});">${escapeHtml(player.name)}</div>
+                  <div class="mc-player-meta">
+                    ${escapeHtml(player.country || player.nationality)} • Age ${player.age}<br>
+                    ${escapeHtml((player.archetype || "").replace(/_/g, " ").toUpperCase())}
+                  </div>
+                </div>
+              </th>
+            `).join("")}
+            ${showAddSlot ? `
+              <th class="mc-player-col-th">
+                <div class="mc-add-slot">
+                  <div class="mc-add-title">+ Add Player (${players.length}/4)</div>
+                  <div class="mc-add-search-wrap">
+                    <input type="text" id="mcAddSearchInput" class="mc-add-search-input" placeholder="Search player..." autocomplete="off">
+                    <div id="mcAddDropdown" class="autocomplete-dropdown hidden"></div>
+                  </div>
+                </div>
+              </th>
+            ` : ""}
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="mc-section-row"><td class="mc-sticky-col">Core Ratings</td><td colspan="${colSpanTotal - 1}"></td></tr>
+          ${renderStatMatrixRow("Overall Rating", x => x.player.overallRating)}
+          ${renderStatMatrixRow("Batting Rating", x => x.player.battingRating)}
+          ${renderStatMatrixRow("Bowling Rating", x => x.player.bowlingRating)}
+          ${renderStatMatrixRow("Fielding Rating", x => x.player.fieldingRating)}
+          ${renderStatMatrixRow("Captaincy Rating", x => x.player.captaincyRating)}
+
+          <tr class="mc-section-row"><td class="mc-sticky-col">Batting Stats</td><td colspan="${colSpanTotal - 1}"></td></tr>
+          ${renderStatMatrixRow("Matches", x => x.metrics.matches)}
+          ${renderStatMatrixRow("Runs", x => x.metrics.runs)}
+          ${renderStatMatrixRow("Batting Avg", x => x.metrics.battingAvg, { decimals: 2 })}
+          ${renderStatMatrixRow("Strike Rate", x => x.metrics.strikeRate, { decimals: 1 })}
+          ${renderStatMatrixRow("Hundreds (100s)", x => x.metrics.hundreds)}
+          ${renderStatMatrixRow("Fifties (50s)", x => x.metrics.fifties)}
+          ${renderStatMatrixRow("Highest Score", x => x.metrics.highestScore)}
+
+          <tr class="mc-section-row"><td class="mc-sticky-col">Bowling Stats</td><td colspan="${colSpanTotal - 1}"></td></tr>
+          ${renderStatMatrixRow("Wickets", x => x.metrics.wickets)}
+          ${renderStatMatrixRow("Bowling Avg", x => x.metrics.bowlingAvg, { higherIsBetter: false, decimals: 2 })}
+          ${renderStatMatrixRow("Economy", x => x.metrics.economy, { higherIsBetter: false, decimals: 2 })}
+          ${renderStatMatrixRow("Overs Bowled", x => x.metrics.overs, { showBar: false, formatNum: false })}
+          ${renderStatMatrixRow("Best Bowling", x => x.metrics.bestBowling, { showBar: false, formatNum: false })}
+
+          <tr class="mc-section-row"><td class="mc-sticky-col">Traits &amp; Style</td><td colspan="${colSpanTotal - 1}"></td></tr>
+          <tr>
+            <th class="mc-sticky-col">Bat / Bowl Hand</th>
+            ${players.map(({ player }) => `
+              <td class="mc-cell" style="font-family: var(--font-body); font-size: 11.5px; color: var(--text-secondary);">
+                ${escapeHtml((player.battingStyle || "-").replace(/_/g, " "))}<br>
+                ${escapeHtml((player.bowlingStyle || "-").replace(/_/g, " "))}
+              </td>
+            `).join("")}
+            ${showAddSlot ? `<td class="mc-cell">—</td>` : ""}
+          </tr>
+          <tr>
+            <th class="mc-sticky-col">Active Traits</th>
+            ${players.map(({ player }) => {
+              const traits = Object.entries(player.traits || {}).filter(([_, v]) => Boolean(v)).map(([k]) => k);
+              return `
+                <td class="mc-traits-cell">
+                  <div class="mc-traits-list">
+                    ${traits.length > 0 ? traits.map(k => formatTraitChip(k)).join("") : '<span class="trait-chip-none">No special traits</span>'}
+                  </div>
+                </td>
+              `;
+            }).join("")}
+            ${showAddSlot ? `<td class="mc-cell">—</td>` : ""}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  initMultiCompareSearch();
+}
+
+function initMultiCompareSearch() {
+  const input = document.getElementById("mcAddSearchInput");
+  const dropdown = document.getElementById("mcAddDropdown");
+  if (!input || !dropdown) return;
+
+  let timer;
+  input.addEventListener("input", (e) => {
+    clearTimeout(timer);
+    const q = e.target.value.trim();
+    if (q.length < 2) {
+      dropdown.classList.add("hidden");
+      dropdown.innerHTML = "";
+      return;
+    }
+
+    timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch(`/api/players?search=${encodeURIComponent(q)}&limit=6`);
+        const data = await res.json();
+        if (data.success && data.players && data.players.length > 0) {
+          dropdown.innerHTML = data.players.map(p => {
+            state.playersListCache[p.id] = p;
+            const already = state.multiCompareIds.includes(Number(p.id));
+            return `
+              <div class="autocomplete-item" onclick="addPlayerIdToMultiCompare(${p.id})">
+                <span class="item-name">${escapeHtml(p.name)}</span>
+                <span class="item-meta">${escapeHtml(p.country)} • ${p.overallRating} OVR ${already ? "✓" : ""}</span>
+              </div>
+            `;
+          }).join("");
+          dropdown.classList.remove("hidden");
+        } else {
+          dropdown.innerHTML = `<div style="padding: 10px 12px; font-size: 12px; color: var(--text-muted);">No matching players</div>`;
+          dropdown.classList.remove("hidden");
+        }
+      } catch {
+        dropdown.classList.add("hidden");
+      }
+    }, 220);
+  });
+}
+
+async function addPlayerIdToMultiCompare(playerId) {
+  const id = Number(playerId);
+  if (!id) return;
+  if (state.multiCompareIds.includes(id)) {
+    showToast("Player is already in comparison.");
+    return;
+  }
+  if (state.multiCompareIds.length >= 4) {
+    showToast("Maximum 4 players can be compared side-by-side.");
+    return;
+  }
+  state.multiCompareIds.push(id);
+  renderCompareDock();
+  syncPlayerCardCompareButtons();
+  await ensurePlayersDossierLoaded([id]);
+  renderMultiCompareMatrix();
+}
+
+async function addPlayerByNameToMultiCompare(name) {
+  try {
+    const res = await apiFetch(`/api/players?search=${encodeURIComponent(name)}&limit=1`);
+    const data = await res.json();
+    if (data.success && data.players && data.players.length > 0) {
+      const p = data.players[0];
+      state.playersListCache[p.id] = p;
+      await addPlayerIdToMultiCompare(p.id);
+    }
+  } catch (err) {
+    showToast("Could not add player right now.");
+  }
+}
