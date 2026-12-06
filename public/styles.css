@@ -211,13 +211,14 @@ a {
   font-family: var(--font-heading);
   font-size: 14px;
   font-weight: 600;
-  padding: 8px 16px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: all 0.2s ease;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  white-space: nowrap;
 }
 
 .nav-btn:hover {
@@ -4498,5 +4499,190 @@ input:checked + .slider:before { transform: translateX(14px); }
   }
   .compare-dock-launch {
     flex: 1;
+  }
+}
+
+
+/* ==========================================================================
+   Footer Today's Visits Ticker & Visitor Statistics Popup Modal
+   ========================================================================== */
+
+.stat-ticker-clickable {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.stat-ticker-clickable:hover {
+  transform: translateY(-1px);
+}
+
+.stat-ticker-clickable:hover .ticker-lbl {
+  color: var(--text-secondary);
+}
+
+.modal-box.visitors-modal {
+  max-width: 760px;
+  width: 95%;
+  max-height: 90vh;
+  overflow: hidden;
+}
+
+.visitors-modal-body {
+  padding: 20px 24px !important;
+  gap: 18px !important;
+  overflow-y: auto !important;
+  min-height: 0;
+}
+
+.visitors-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.visitors-kpi-card {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.visitors-kpi-card.today {
+  border-color: rgba(245, 183, 0, 0.4);
+  background: linear-gradient(145deg, rgba(245, 183, 0, 0.12), rgba(10, 14, 24, 0.85));
+}
+
+.visitors-kpi-label {
+  font-family: var(--font-heading);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+}
+
+.visitors-kpi-val {
+  font-family: var(--font-heading);
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--accent-gold);
+  line-height: 1.1;
+}
+
+.visitors-kpi-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.visitors-breakdown-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.visitors-panel {
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.visitors-panel-title {
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.visitors-panel-sub {
+  font-size: 11px;
+  color: var(--accent-cyan);
+  font-weight: 600;
+}
+
+.visitors-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.visitors-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.visitors-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.visitors-bar-date {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.visitors-bar-counts {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent-gold);
+  font-weight: 700;
+}
+
+.visitors-bar-unique {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-size: 11px;
+}
+
+.visitors-bar-track {
+  height: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.visitors-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-gold));
+  transition: width 0.3s ease;
+}
+
+.visitors-footnote {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .visitors-summary-grid {
+    grid-template-columns: 1fr;
+  }
+  .visitors-breakdown-grid {
+    grid-template-columns: 1fr;
+  }
+  .visitors-modal-body {
+    padding: 16px !important;
   }
 }

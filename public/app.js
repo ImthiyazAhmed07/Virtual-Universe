@@ -535,6 +535,15 @@ async function staticApiRouter(endpoint, options = {}) {
     }
   }
 
+  // 13. Visitor Analytics fallback in static hosting mode
+  if (endpoint.startsWith("/api/analytics/")) {
+    return makeJsonResponse({
+      success: false,
+      unavailable: true,
+      error: "Live visitor tracking requires the backend server with PostgreSQL."
+    });
+  }
+
   return makeJsonResponse({ success: false, error: "Endpoint not found" }, 404);
 }
 
@@ -754,6 +763,7 @@ document.addEventListener("DOMContentLoaded", () => {
   loadRecentMatches();
   loadOverviewStats();
   loadTeams();
+  recordAndLoadDailyVisit();
 });
 
 // -----------------------------------------------------------------------------
@@ -4474,4 +4484,188 @@ async function addPlayerByNameToMultiCompare(name) {
   } catch (err) {
     showToast("Could not add player right now.");
   }
+}
+
+
+// -----------------------------------------------------------------------------
+// Footer Today's Visits Counter & Visitor Statistics Popup
+// -----------------------------------------------------------------------------
+function getOrCreateVisitorId() {
+  try {
+    let id = localStorage.getItem("vc_visitor_id");
+    if (!id) {
+      id = (typeof crypto !== "undefined" && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `vc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem("vc_visitor_id", id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+}
+
+async function recordAndLoadDailyVisit() {
+  const footEl = document.getElementById("footTodayVisits");
+  try {
+    let alreadyRecorded = false;
+    try {
+      alreadyRecorded = sessionStorage.getItem("vc_visit_recorded") === "1";
+    } catch {}
+
+    if (!alreadyRecorded) {
+      const visitorId = getOrCreateVisitorId();
+      const res = await apiFetch("/api/analytics/visit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visitorId }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          try { sessionStorage.setItem("vc_visit_recorded", "1"); } catch {}
+          if (footEl && data.todayVisits != null) {
+            footEl.textContent = Number(data.todayVisits).toLocaleString();
+          }
+          return;
+        }
+      }
+    }
+
+    const summaryRes = await apiFetch("/api/analytics/visitors");
+    if (summaryRes.ok) {
+      const summary = await summaryRes.json();
+      if (summary.success && footEl && summary.today) {
+        footEl.textContent = Number(summary.today.visits || 0).toLocaleString();
+      }
+    }
+  } catch (err) {
+    console.debug("Daily visit counter:", err);
+  }
+}
+
+async function openVisitorsModal() {
+  const modal = document.getElementById("visitorsModal");
+  const body = document.getElementById("visitorsModalBody");
+  if (!modal || !body) return;
+
+  modal.classList.remove("hidden");
+  body.innerHTML = `<div class="loading-state"><div class="spinner"></div><p>Loading daily &amp; monthly visit stats...</p></div>`;
+
+  try {
+    const res = await apiFetch("/api/analytics/visitors", { signal: AbortSignal.timeout(8000) });
+    const data = await res.json();
+
+    if (!data.success) {
+      body.innerHTML = `
+        <div class="compare-placeholder-card" style="padding: 32px 20px;">
+          <div class="placeholder-icon">📈</div>
+          <div class="placeholder-title">Visitor Analytics Unavailable</div>
+          <div class="placeholder-desc">
+            ${escapeHtml(data.error || "Live PostgreSQL database connection is required to record and display daily visits.")}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const footEl = document.getElementById("footTodayVisits");
+    if (footEl && data.today) {
+      footEl.textContent = Number(data.today.visits || 0).toLocaleString();
+    }
+
+    renderVisitorsModalContent(data);
+  } catch (err) {
+    body.innerHTML = `
+      <div class="compare-placeholder-card" style="padding: 32px 20px;">
+        <div class="placeholder-icon">⚠️</div>
+        <div class="placeholder-title">Could Not Load Visit Statistics</div>
+        <div class="placeholder-desc">${escapeHtml(err.message || "Network error while fetching analytics.")}</div>
+      </div>
+    `;
+  }
+}
+
+function renderVisitorsModalContent(data) {
+  const body = document.getElementById("visitorsModalBody");
+  if (!body) return;
+
+  const today = data.today || { visits: 0, uniqueVisitors: 0 };
+  const last7 = data.last7Days || { totalVisits: 0, totalUniqueVisitors: 0, days: [] };
+  const last3 = data.last3Months || { totalVisits: 0, totalUniqueVisitors: 0, months: [] };
+
+  const maxDayVisits = Math.max(1, ...(last7.days || []).map(d => Number(d.visits) || 0));
+  const maxMonthVisits = Math.max(1, ...(last3.months || []).map(m => Number(m.visits) || 0));
+
+  body.innerHTML = `
+    <div class="visitors-summary-grid">
+      <div class="visitors-kpi-card today">
+        <span class="visitors-kpi-label">Today's Visits</span>
+        <span class="visitors-kpi-val">${Number(today.visits || 0).toLocaleString()}</span>
+        <span class="visitors-kpi-sub">${Number(today.uniqueVisitors || 0).toLocaleString()} unique visitors</span>
+      </div>
+      <div class="visitors-kpi-card">
+        <span class="visitors-kpi-label">Last 7 Days</span>
+        <span class="visitors-kpi-val" style="color: var(--accent-cyan);">${Number(last7.totalVisits || 0).toLocaleString()}</span>
+        <span class="visitors-kpi-sub">${Number(last7.totalUniqueVisitors || 0).toLocaleString()} unique daily visitors</span>
+      </div>
+      <div class="visitors-kpi-card">
+        <span class="visitors-kpi-label">Last 3 Months</span>
+        <span class="visitors-kpi-val" style="color: var(--accent-green);">${Number(last3.totalVisits || 0).toLocaleString()}</span>
+        <span class="visitors-kpi-sub">${Number(last3.totalUniqueVisitors || 0).toLocaleString()} unique daily sum</span>
+      </div>
+    </div>
+
+    <div class="visitors-breakdown-grid">
+      <div class="visitors-panel">
+        <div class="visitors-panel-title">
+          <span>📅 Last 7 Days Breakdown</span>
+          <span class="visitors-panel-sub">${Number(last7.totalVisits || 0).toLocaleString()} total</span>
+        </div>
+        <div class="visitors-bar-list">
+          ${(last7.days || []).slice().reverse().map(d => {
+            const pct = Math.min(100, Math.round(((Number(d.visits) || 0) / maxDayVisits) * 100));
+            return `
+              <div class="visitors-bar-row">
+                <div class="visitors-bar-top">
+                  <span class="visitors-bar-date">${escapeHtml(d.label)} <span style="color: var(--text-muted); font-size: 11px;">(${escapeHtml(d.date)})</span></span>
+                  <span class="visitors-bar-counts">${Number(d.visits || 0).toLocaleString()} <span class="visitors-bar-unique">(${Number(d.uniqueVisitors || 0)} uniq)</span></span>
+                </div>
+                <div class="visitors-bar-track">
+                  <div class="visitors-bar-fill" style="width: ${d.visits > 0 ? Math.max(4, pct) : 0}%;"></div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+
+      <div class="visitors-panel">
+        <div class="visitors-panel-title">
+          <span>🗓️ Last 3 Months</span>
+          <span class="visitors-panel-sub">${Number(last3.totalVisits || 0).toLocaleString()} total</span>
+        </div>
+        <div class="visitors-bar-list">
+          ${(last3.months || []).slice().reverse().map(m => {
+            const pct = Math.min(100, Math.round(((Number(m.visits) || 0) / maxMonthVisits) * 100));
+            return `
+              <div class="visitors-bar-row">
+                <div class="visitors-bar-top">
+                  <span class="visitors-bar-date">${escapeHtml(m.label)}</span>
+                  <span class="visitors-bar-counts">${Number(m.visits || 0).toLocaleString()} <span class="visitors-bar-unique">(${Number(m.uniqueVisitors || 0)} uniq)</span></span>
+                </div>
+                <div class="visitors-bar-track">
+                  <div class="visitors-bar-fill" style="width: ${m.visits > 0 ? Math.max(4, pct) : 0}%;"></div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    </div>
+
+    <div class="visitors-footnote">
+      Counts are recorded per browser session in UTC and stored persistently in PostgreSQL.
+    </div>
+  `;
 }

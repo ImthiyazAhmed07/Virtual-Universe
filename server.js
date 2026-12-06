@@ -3,6 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import path from "path";
 import fs from "fs";
+import crypto from "crypto";
 import { fileURLToPath } from "url";
 import pg from "pg";
 
@@ -14,6 +15,7 @@ dotenv.config({ path: path.join(__dirname, ".env") });
 const app = express();
 const port = process.env.PORT || 3000;
 
+app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
 
@@ -3254,6 +3256,241 @@ app.get("/api/overview", async (req, res) => {
     console.error("Error in /api/overview:", err);
     if (cachedOverview) return res.json(cachedOverview);
     res.status(500).json({ success: false, error: err.message || "Failed to load overview" });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// 11. Site Daily Visitor Analytics (/api/analytics/visit & /api/analytics/visitors)
+// -----------------------------------------------------------------------------
+let _visitorTablesReady = false;
+let _visitorTablesPromise = null;
+
+async function ensureVisitorTables() {
+  if (_visitorTablesReady) return true;
+  if (_visitorTablesPromise) return _visitorTablesPromise;
+
+  _visitorTablesPromise = (async () => {
+    await query(`
+      CREATE TABLE IF NOT EXISTS site_daily_visitors (
+        visit_date DATE PRIMARY KEY,
+        unique_visitors INTEGER NOT NULL DEFAULT 0,
+        total_visits INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await query(`
+      CREATE TABLE IF NOT EXISTS site_daily_visitor_hashes (
+        visit_date DATE NOT NULL,
+        visitor_hash TEXT NOT NULL,
+        PRIMARY KEY (visit_date, visitor_hash)
+      )
+    `);
+    _visitorTablesReady = true;
+    return true;
+  })();
+
+  try {
+    return await _visitorTablesPromise;
+  } catch (err) {
+    _visitorTablesPromise = null;
+    throw err;
+  }
+}
+
+function getUtcDateKey(offsetDays = 0) {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function getUtcMonthKey(offsetMonths = 0) {
+  const d = new Date();
+  d.setUTCDate(1);
+  d.setUTCHours(0, 0, 0, 0);
+  d.setUTCMonth(d.getUTCMonth() + offsetMonths);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+app.post("/api/analytics/visit", async (req, res) => {
+  try {
+    if (!dbUrl) {
+      return res.json({ success: false, unavailable: true, error: "Database not configured" });
+    }
+    await ensureVisitorTables();
+
+    const ua = String(req.headers["user-agent"] || "");
+    const isBot = /bot|crawler|spider|slurp|headless|uptime|pingdom|curl|wget/i.test(ua);
+    const todayKey = getUtcDateKey(0);
+
+    if (isBot) {
+      const todayRes = await query(
+        "SELECT total_visits, unique_visitors FROM site_daily_visitors WHERE visit_date = $1::date",
+        [todayKey]
+      );
+      const row = todayRes.rows[0] || { total_visits: 0, unique_visitors: 0 };
+      return res.json({
+        success: true,
+        ignoredBot: true,
+        todayVisits: Number(row.total_visits || 0),
+        todayUniqueVisitors: Number(row.unique_visitors || 0),
+      });
+    }
+
+    const clientId = typeof req.body?.visitorId === "string" ? req.body.visitorId.slice(0, 80) : "";
+    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    const rawIp = forwarded || req.ip || "";
+    const rawIdentifier = clientId || `${rawIp}|${ua}`;
+    const visitorHash = crypto
+      .createHash("sha256")
+      .update(`${todayKey}|${rawIdentifier}`)
+      .digest("hex");
+
+    const hashInsert = await query(
+      `INSERT INTO site_daily_visitor_hashes (visit_date, visitor_hash)
+       VALUES ($1::date, $2)
+       ON CONFLICT DO NOTHING`,
+      [todayKey, visitorHash]
+    );
+    const isNewUnique = (hashInsert.rowCount || 0) > 0 ? 1 : 0;
+
+    const upsertRes = await query(
+      `INSERT INTO site_daily_visitors (visit_date, unique_visitors, total_visits, updated_at)
+       VALUES ($1::date, $2, 1, NOW())
+       ON CONFLICT (visit_date)
+       DO UPDATE SET
+         total_visits = site_daily_visitors.total_visits + 1,
+         unique_visitors = site_daily_visitors.unique_visitors + $2,
+         updated_at = NOW()
+       RETURNING total_visits, unique_visitors`,
+      [todayKey, isNewUnique]
+    );
+
+    // Opportunistically keep the daily deduplication table small (retain 14 days)
+    if (isNewUnique) {
+      query("DELETE FROM site_daily_visitor_hashes WHERE visit_date < ($1::date - INTERVAL '14 days')", [todayKey]).catch(() => {});
+    }
+
+    const updated = upsertRes.rows[0] || { total_visits: 1, unique_visitors: isNewUnique };
+    res.json({
+      success: true,
+      todayVisits: Number(updated.total_visits || 0),
+      todayUniqueVisitors: Number(updated.unique_visitors || 0),
+    });
+  } catch (err) {
+    console.warn("Visitor tracking unavailable:", err.message);
+    res.json({ success: false, unavailable: true, error: err.message || "Visitor tracking unavailable" });
+  }
+});
+
+app.get("/api/analytics/visitors", async (req, res) => {
+  try {
+    if (!dbUrl) {
+      return res.json({ success: false, unavailable: true, error: "Database not configured" });
+    }
+    await ensureVisitorTables();
+
+    const todayKey = getUtcDateKey(0);
+    const start7Key = getUtcDateKey(-6);
+    const start3MonthsKey = `${getUtcMonthKey(-2)}-01`;
+
+    const [dailyRes, monthlyRes] = await Promise.all([
+      query(
+        `SELECT TO_CHAR(visit_date, 'YYYY-MM-DD') AS date_key, total_visits, unique_visitors
+         FROM site_daily_visitors
+         WHERE visit_date >= $1::date AND visit_date <= $2::date
+         ORDER BY visit_date ASC`,
+        [start7Key, todayKey]
+      ),
+      query(
+        `SELECT TO_CHAR(DATE_TRUNC('month', visit_date), 'YYYY-MM') AS month_key,
+                SUM(total_visits)::int AS total_visits,
+                SUM(unique_visitors)::int AS unique_visitors
+         FROM site_daily_visitors
+         WHERE visit_date >= $1::date AND visit_date <= $2::date
+         GROUP BY DATE_TRUNC('month', visit_date)
+         ORDER BY DATE_TRUNC('month', visit_date) ASC`,
+        [start3MonthsKey, todayKey]
+      ),
+    ]);
+
+    const dailyMap = new Map(
+      dailyRes.rows.map((r) => [
+        r.date_key,
+        { visits: Number(r.total_visits || 0), uniqueVisitors: Number(r.unique_visitors || 0) },
+      ])
+    );
+
+    const last7Days = [];
+    let last7VisitsTotal = 0;
+    let last7UniqueTotal = 0;
+    for (let offset = -6; offset <= 0; offset++) {
+      const dateKey = getUtcDateKey(offset);
+      const entry = dailyMap.get(dateKey) || { visits: 0, uniqueVisitors: 0 };
+      const dObj = new Date(`${dateKey}T00:00:00Z`);
+      const label = offset === 0
+        ? "Today"
+        : dObj.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+      last7Days.push({
+        date: dateKey,
+        label,
+        visits: entry.visits,
+        uniqueVisitors: entry.uniqueVisitors,
+      });
+      last7VisitsTotal += entry.visits;
+      last7UniqueTotal += entry.uniqueVisitors;
+    }
+
+    const monthlyMap = new Map(
+      monthlyRes.rows.map((r) => [
+        r.month_key,
+        { visits: Number(r.total_visits || 0), uniqueVisitors: Number(r.unique_visitors || 0) },
+      ])
+    );
+
+    const last3Months = [];
+    let last3MonthsVisitsTotal = 0;
+    let last3MonthsUniqueTotal = 0;
+    for (let offset = -2; offset <= 0; offset++) {
+      const monthKey = getUtcMonthKey(offset);
+      const entry = monthlyMap.get(monthKey) || { visits: 0, uniqueVisitors: 0 };
+      const [yr, mo] = monthKey.split("-").map(Number);
+      const dObj = new Date(Date.UTC(yr, mo - 1, 1));
+      const label = dObj.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+      last3Months.push({
+        month: monthKey,
+        label,
+        visits: entry.visits,
+        uniqueVisitors: entry.uniqueVisitors,
+      });
+      last3MonthsVisitsTotal += entry.visits;
+      last3MonthsUniqueTotal += entry.uniqueVisitors;
+    }
+
+    const todayStats = dailyMap.get(todayKey) || { visits: 0, uniqueVisitors: 0 };
+
+    res.json({
+      success: true,
+      timezone: "UTC",
+      today: {
+        date: todayKey,
+        visits: todayStats.visits,
+        uniqueVisitors: todayStats.uniqueVisitors,
+      },
+      last7Days: {
+        totalVisits: last7VisitsTotal,
+        totalUniqueVisitors: last7UniqueTotal,
+        days: last7Days,
+      },
+      last3Months: {
+        totalVisits: last3MonthsVisitsTotal,
+        totalUniqueVisitors: last3MonthsUniqueTotal,
+        months: last3Months,
+      },
+    });
+  } catch (err) {
+    console.warn("Visitor summary unavailable:", err.message);
+    res.json({ success: false, unavailable: true, error: err.message || "Visitor analytics unavailable" });
   }
 });
 
