@@ -55,6 +55,9 @@
         <button class="nav-btn" data-tab="tournaments" onclick="switchTab('tournaments')">
           <span class="nav-icon">🏟️</span> Tournaments
         </button>
+        <button class="nav-btn" data-tab="classics" onclick="switchTab('classics')">
+          <span class="nav-icon">🏛️</span> Hub & Classics
+        </button>
       </nav>
 
       <div class="header-actions">
@@ -109,6 +112,9 @@
       <button class="nav-drawer-btn" data-tab="tournaments" onclick="switchTab('tournaments'); closeNavDrawer();">
         <span class="nav-icon">🏟️</span> Tournaments
       </button>
+      <button class="nav-drawer-btn" data-tab="classics" onclick="switchTab('classics'); closeNavDrawer();">
+        <span class="nav-icon">🏛️</span> Hub & Classics
+      </button>
     </nav>
   </aside>
 
@@ -132,6 +138,9 @@
           <p>Connecting to Virtual Cricket live broadcast feeds...</p>
         </div>
       </div>
+
+      <!-- Community Hub & Hot Win Streaks Strip -->
+      <div id="hubHighlightsBar" class="hub-highlights-strip hidden"></div>
     </section>
 
     <!-- TAB 2: RECENT MATCHES -->
@@ -647,6 +656,48 @@
         </div>
       </div>
     </section>
+
+    <!-- TAB 7: WEB HUB & CLASSIC THRILLERS VAULT -->
+    <section id="tab-classics" class="tab-section hidden">
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">Web Hub & Classic Thrillers Vault</h1>
+          <p class="section-subtitle">Hot Win Streaks, Daily Quest Streaks, Bot Quick-Start & Greatest Finishes</p>
+        </div>
+        <div id="hubActionLinks" class="hub-action-links"></div>
+      </div>
+
+      <div id="hubGridContainer" class="hub-hero-grid">
+        <div class="loading-state">
+          <div class="spinner"></div>
+          <p>Loading Web Hub...</p>
+        </div>
+      </div>
+
+      <div class="section-header" style="margin-top: 28px;">
+        <div>
+          <h2 class="section-title" style="font-size: 22px;">🏛️ Classic Thrillers Hall of Fame</h2>
+          <p class="section-subtitle">Click any thriller to open its full scorecard and share link</p>
+        </div>
+        <div class="classics-toolbar">
+          <input type="text" id="classicsTeamInput" class="text-input classics-team-input" placeholder="Filter by team..." oninput="filterClassicsTeam(this.value)">
+          <div class="filter-group">
+            <button class="filter-pill active" onclick="filterClassicsFormat('all', this)">All</button>
+            <button class="filter-pill" onclick="filterClassicsFormat('super_over', this)">Super Over</button>
+            <button class="filter-pill" onclick="filterClassicsFormat('short', this)">T20 / Short</button>
+            <button class="filter-pill" onclick="filterClassicsFormat('odi', this)">ODI</button>
+            <button class="filter-pill" onclick="filterClassicsFormat('test', this)">Test</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="classicsListContainer" class="classics-grid">
+        <div class="loading-state">
+          <div class="spinner"></div>
+          <p>Opening Classic Thrillers Vault...</p>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Mobile Bottom Navigation Dock -->
@@ -674,6 +725,10 @@
     <button class="mob-nav-btn" data-tab="tournaments" onclick="switchTab('tournaments')">
       <span class="mob-icon">🏟️</span>
       <span class="mob-lbl">Tourneys</span>
+    </button>
+    <button class="mob-nav-btn" data-tab="classics" onclick="switchTab('classics')">
+      <span class="mob-icon">🏛️</span>
+      <span class="mob-lbl">Hub</span>
     </button>
   </div>
 

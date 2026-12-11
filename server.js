@@ -3495,6 +3495,128 @@ app.get("/api/analytics/visitors", async (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
+// 12. Classic Thrillers Vault & Community Web Hub (/api/classics & /api/hub)
+// -----------------------------------------------------------------------------
+let cachedHubData = null;
+let lastHubFetch = 0;
+
+app.get("/api/classics", async (req, res) => {
+  try {
+    const formatFilter = String(req.query.format || "all").toLowerCase();
+    const teamFilter = String(req.query.team || "").trim();
+
+    const clauses = [];
+    const params = [];
+    if (formatFilter === "super_over") {
+      clauses.push("category = 'super_over'");
+    } else if (formatFilter === "odi" || formatFilter === "test") {
+      params.push(formatFilter);
+      clauses.push(`format = $${params.length}`);
+    } else if (formatFilter === "short") {
+      clauses.push("format IN ('t20', '10_overs', '5_overs', 'the_hundred')");
+    }
+    if (teamFilter) {
+      params.push(`%${teamFilter}%`);
+      clauses.push(`(team_a_name ILIKE $${params.length} OR team_b_name ILIKE $${params.length})`);
+    }
+
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const result = await query(
+      `SELECT id, match_id AS "matchId", format, tournament_id AS "tournamentId",
+              team_a_name AS "teamAName", team_b_name AS "teamBName",
+              scoreline, winner_name AS "winnerName", margin,
+              hero_name AS "heroName", turning_point AS "turningPoint",
+              category, thrill_score AS "thrillScore", played_at AS "playedAt"
+       FROM classic_matches
+       ${whereSql}
+       ORDER BY thrill_score DESC, played_at DESC
+       LIMIT 36`,
+      params
+    );
+
+    res.json({ success: true, classics: result.rows });
+  } catch (err) {
+    console.error("Error in /api/classics:", err);
+    res.status(500).json({ success: false, error: err.message || "Failed to load classic matches" });
+  }
+});
+
+app.get("/api/hub", async (req, res) => {
+  const now = Date.now();
+  if (cachedHubData && now - lastHubFetch < 60000) {
+    return res.json(cachedHubData);
+  }
+
+  try {
+    const [classicsRes, officialRes, questsRes] = await Promise.all([
+      query("SELECT COUNT(*)::int AS cnt FROM classic_matches").catch(() => ({ rows: [{ cnt: 0 }] })),
+      query(`
+        SELECT id, team_a_id, team_a_name, team_b_id, team_b_name, winner_team_id
+        FROM matches
+        WHERE status = 'completed' AND mode = 'official' AND COALESCE(winner_team_id, 0) > 0
+        ORDER BY id DESC
+        LIMIT 120
+      `).catch(() => ({ rows: [] })),
+      query(`
+        SELECT user_id, streak, longest_streak, total_quests_completed
+        FROM user_daily_quests
+        ORDER BY streak DESC, total_quests_completed DESC
+        LIMIT 6
+      `).catch(() => ({ rows: [] })),
+    ]);
+
+    const teamResults = new Map();
+    for (const r of officialRes.rows) {
+      const aId = Number(r.team_a_id);
+      const bId = Number(r.team_b_id);
+      const wId = Number(r.winner_team_id);
+      for (const [tid, tName] of [
+        [aId, String(r.team_a_name || "Team")],
+        [bId, String(r.team_b_name || "Team")],
+      ]) {
+        if (!tid) continue;
+        const cur = teamResults.get(tid) || { name: tName, wins: 0, broken: false };
+        if (cur.broken) continue;
+        if (wId === tid) cur.wins += 1;
+        else cur.broken = true;
+        teamResults.set(tid, cur);
+      }
+    }
+
+    const activeStreaks = Array.from(teamResults.entries())
+      .filter(([, v]) => v.wins >= 3)
+      .sort((a, b) => b[1].wins - a[1].wins)
+      .slice(0, 6)
+      .map(([teamId, v]) => ({ teamId, teamName: v.name, winStreak: v.wins }));
+
+    const dailyLeaders = questsRes.rows.map((d, idx) => ({
+      rank: idx + 1,
+      tag: `Manager #${String(d.user_id || "").slice(-4) || "0000"}`,
+      streak: Number(d.streak || 0),
+      longestStreak: Number(d.longest_streak || 0),
+      questsCompleted: Number(d.total_quests_completed || 0),
+    }));
+
+    cachedHubData = {
+      success: true,
+      classicsCount: Number(classicsRes.rows[0]?.cnt || 0),
+      activeStreaks,
+      dailyLeaders,
+      discordInviteUrl: process.env.DISCORD_INVITE_URL || "",
+      botInviteUrl: process.env.DISCORD_CLIENT_ID
+        ? `https://discord.com/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&permissions=274878221312&scope=bot%20applications.commands`
+        : "",
+    };
+    lastHubFetch = now;
+    res.json(cachedHubData);
+  } catch (err) {
+    console.error("Error in /api/hub:", err);
+    if (cachedHubData) return res.json(cachedHubData);
+    res.status(500).json({ success: false, error: err.message || "Failed to load web hub" });
+  }
+});
+
+// -----------------------------------------------------------------------------
 // Static Files & Client-Side Routing
 // -----------------------------------------------------------------------------
 app.use(express.static(path.join(__dirname, "public")));

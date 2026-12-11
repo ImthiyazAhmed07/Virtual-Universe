@@ -58,6 +58,11 @@ const state = {
   activeTourneySubView: "standings",
   tourneyActiveStage: "stage2",
   tourneyActiveGroup: "all",
+
+  // Hub & Classics Vault
+  classicsFormat: "all",
+  classicsTeamQuery: "",
+  _classicsDebounce: null,
 };
 
 // -----------------------------------------------------------------------------
@@ -544,6 +549,42 @@ async function staticApiRouter(endpoint, options = {}) {
     });
   }
 
+  // Classics & Web Hub static fallback (GitHub Pages)
+  if (path === "/api/classics") {
+    try {
+      const res = await safeFetchData("classics.json");
+      if (res.ok) {
+        const raw = await res.json();
+        let list = Array.isArray(raw.classics) ? raw.classics : [];
+        const fmt = (url.searchParams.get("format") || "all").toLowerCase();
+        const teamQ = (url.searchParams.get("team") || "").trim().toLowerCase();
+        if (fmt === "super_over") {
+          list = list.filter(c => c.category === "super_over");
+        } else if (fmt === "odi" || fmt === "test") {
+          list = list.filter(c => c.format === fmt);
+        } else if (fmt === "short") {
+          list = list.filter(c => ["t20", "10_overs", "5_overs", "the_hundred"].includes(c.format));
+        }
+        if (teamQ) {
+          list = list.filter(c =>
+            (c.teamAName || "").toLowerCase().includes(teamQ) ||
+            (c.teamBName || "").toLowerCase().includes(teamQ)
+          );
+        }
+        return makeJsonResponse({ success: true, classics: list.slice(0, 36) });
+      }
+    } catch {}
+    return makeJsonResponse({ success: true, classics: [] });
+  }
+
+  if (path === "/api/hub") {
+    try {
+      const res = await safeFetchData("hub.json");
+      if (res.ok) return res;
+    } catch {}
+    return makeJsonResponse({ success: true, classicsCount: 0, activeStreaks: [], dailyLeaders: [] });
+  }
+
   return makeJsonResponse({ success: false, error: "Endpoint not found" }, 404);
 }
 
@@ -764,13 +805,46 @@ document.addEventListener("DOMContentLoaded", () => {
   loadOverviewStats();
   loadTeams();
   recordAndLoadDailyVisit();
+  loadHubHighlights();
+  handleDeepLinks();
 });
+
+function handleDeepLinks() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const pId = params.get("player");
+    const mId = params.get("match");
+    const tab = params.get("tab");
+    if (tab) switchTab(tab);
+    if (pId && /^\d+$/.test(pId)) {
+      setTimeout(() => openPlayerModal(Number(pId)), 150);
+    } else if (mId && /^\d+$/.test(mId)) {
+      setTimeout(() => openScorecardModal(Number(mId)), 150);
+    }
+  } catch {}
+}
+
+function copyShareUrl(queryKey, id, btnEl) {
+  try {
+    const url = new URL(window.location.href);
+    url.search = `?${queryKey}=${id}`;
+    url.hash = "";
+    navigator.clipboard.writeText(url.toString());
+    if (btnEl) {
+      const prev = btnEl.textContent;
+      btnEl.textContent = "✅ Link Copied!";
+      setTimeout(() => { btnEl.textContent = prev; }, 2200);
+    }
+  } catch {
+    alert(`Share URL: ${window.location.origin}/?${queryKey}=${id}`);
+  }
+}
 
 // -----------------------------------------------------------------------------
 // Navigation (Desktop & Mobile Synchronized)
 // -----------------------------------------------------------------------------
 function initNavigation() {
-  const validTabs = ["live", "matches", "players", "compare", "rankings", "tournaments"];
+  const validTabs = ["live", "matches", "players", "compare", "rankings", "tournaments", "classics"];
   const hash = window.location.hash.replace("#", "");
   if (hash && validTabs.includes(hash)) {
     switchTab(hash);
@@ -826,6 +900,9 @@ function switchTab(tabId) {
     loadRankings();
   } else if (tabId === "tournaments") {
     loadTournaments();
+  } else if (tabId === "classics") {
+    loadHubHighlights();
+    loadClassicsVault();
   }
 
   // Scroll to top of content on mobile
@@ -1274,6 +1351,7 @@ async function openScorecardModal(matchId) {
     modalTitle.innerHTML = `
       <span>${tAName} vs ${tBName} (${(m.format || "").toUpperCase()})</span>
       ${isLive ? '<span class="live-scorecard-badge" style="margin-left: 10px;">🔴 LIVE ONGOING</span>' : ''}
+      <button class="share-link-btn" onclick="copyShareUrl('match', ${matchId}, this)">🔗 Share Scorecard</button>
     `;
 
     const stadiumDisplay = m.stadiumName || m.stadium_name || "Official Cricket Ground";
@@ -3537,7 +3615,10 @@ async function openPlayerModal(playerId, defaultSection = "overview") {
     window._currentModalVsTeams = vsTeams;
     state.playerDossierCache[playerId] = data;
 
-    modalTitle.textContent = `${p.name} (${p.country})`;
+    modalTitle.innerHTML = `
+      <span>${escapeHtml(p.name)} (${escapeHtml(p.country)})</span>
+      <button class="share-link-btn" onclick="copyShareUrl('player', ${playerId}, this)">🔗 Share Profile</button>
+    `;
 
     const teamsBadges = (p.currentTeams && p.currentTeams.length > 0)
       ? `<div style="display: flex; flex-wrap: wrap; gap: 6px;">${p.currentTeams.map(t => `<span class="team-badge-pill">🛡️ ${escapeHtml(t.name)}</span>`).join("")}</div>`
@@ -3792,7 +3873,6 @@ window.addEventListener("keydown", (e) => {
     closePlayersSidebar();
   }
 });
-
 
 // -----------------------------------------------------------------------------
 // Responsive Navigation Drawer & Player Filter Sidebar Controls
@@ -4668,4 +4748,154 @@ function renderVisitorsModalContent(data) {
       Counts are recorded per browser session in UTC and stored persistently in PostgreSQL.
     </div>
   `;
+}
+
+// -----------------------------------------------------------------------------
+// Web Hub: Hot Win Streaks, Quest Leaders & Classic Thrillers Vault
+// -----------------------------------------------------------------------------
+async function loadHubHighlights() {
+  try {
+    const res = await apiFetch("/api/hub");
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.success) return;
+
+    const streaks = data.activeStreaks || [];
+    const leaders = data.dailyLeaders || [];
+
+    const strip = document.getElementById("hubHighlightsBar");
+    if (strip) {
+      strip.classList.remove("hidden");
+      const streakHtml = streaks.length > 0
+        ? streaks.slice(0, 3).map(b => `<span class="bounty-pill">🔥 ${escapeHtml(b.teamName)}: ${b.winStreak}W Streak</span>`).join("")
+        : `<span class="bounty-pill muted">🏛️ ${data.classicsCount || 0} Classic Thrillers in Vault</span>`;
+      strip.innerHTML = `
+        <div class="hub-strip-left">
+          <span class="hub-strip-tag">🔥 BOT HUB</span>
+          <div class="hub-bounty-pills">${streakHtml}</div>
+        </div>
+        <div class="hub-strip-right">
+          ${data.discordInviteUrl ? `<a href="${escapeHtml(data.discordInviteUrl)}" target="_blank" rel="noopener" class="hub-cta-btn">💬 Join Discord</a>` : ""}
+          <button class="hub-cta-btn secondary" onclick="switchTab('classics')">🏛️ Open Hub & Classics</button>
+        </div>
+      `;
+    }
+
+    const linksEl = document.getElementById("hubActionLinks");
+    if (linksEl) {
+      linksEl.innerHTML = `
+        ${data.discordInviteUrl ? `<a href="${escapeHtml(data.discordInviteUrl)}" target="_blank" rel="noopener" class="hub-cta-btn">💬 Join Official Server</a>` : ""}
+        ${data.botInviteUrl ? `<a href="${escapeHtml(data.botInviteUrl)}" target="_blank" rel="noopener" class="hub-cta-btn secondary">🤖 Invite Bot</a>` : ""}
+      `;
+    }
+
+    const gridEl = document.getElementById("hubGridContainer");
+    if (gridEl) {
+      gridEl.innerHTML = `
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <span>🔥 Hot Team Win Streaks</span>
+            <span class="hub-chip crimson">Official Form</span>
+          </div>
+          <p class="hub-card-desc">Teams currently riding unbeaten official winning runs across leagues & internationals.</p>
+          <div class="hub-list">
+            ${streaks.length > 0 ? streaks.map(b => `
+              <div class="hub-list-row">
+                <span>🔥 <strong>${escapeHtml(b.teamName)}</strong></span>
+                <span class="hub-reward-tag">${b.winStreak} straight wins</span>
+              </div>
+            `).join("") : `<div class="hub-empty">No 3+ match win streaks active right now. Win 3 straight official games to get featured!</div>`}
+          </div>
+        </div>
+
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <span>🎯 Top Daily Quest Streaks</span>
+            <span class="hub-chip gold">/quests</span>
+          </div>
+          <p class="hub-card-desc">Run <code>/quests</code> in Discord to maintain check-in streaks and clear 3 daily quests for bonus coins.</p>
+          <div class="hub-list">
+            ${leaders.length > 0 ? leaders.map(l => `
+              <div class="hub-list-row">
+                <span>#${l.rank} <strong>${escapeHtml(l.tag)}</strong> · ${l.questsCompleted} quests</span>
+                <span class="hub-reward-tag">🔥 ${l.streak}d streak</span>
+              </div>
+            `).join("") : `<div class="hub-empty">No streaks logged yet — run <code>/quests</code> in Discord to claim Day 1!</div>`}
+          </div>
+        </div>
+
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <span>🚀 New Player Quick-Start</span>
+            <span class="hub-chip cyan">Play in Discord</span>
+          </div>
+          <p class="hub-card-desc">Jump straight in with these commands:</p>
+          <div class="hub-list">
+            <div class="hub-list-row"><code>/quests</code><span>Daily streak + 3 cricket quests</span></div>
+            <div class="hub-list-row"><code>/friendly</code><span>11-round draft vs a friend</span></div>
+            <div class="hub-list-row"><code>/guesstheplayer</code><span>Guess cricket stars from stats</span></div>
+            <div class="hub-list-row"><code>/classics</code><span>Browse ${data.classicsCount || 0} Hall of Fame matches</span></div>
+          </div>
+        </div>
+      `;
+    }
+  } catch (err) {
+    console.debug("Web hub load:", err);
+  }
+}
+
+async function loadClassicsVault() {
+  const container = document.getElementById("classicsListContainer");
+  if (!container) return;
+  container.innerHTML = `<div class="loading-state"><div class="spinner"></div><p>Loading Classic Thrillers...</p></div>`;
+
+  try {
+    const params = new URLSearchParams({ format: state.classicsFormat || "all" });
+    if (state.classicsTeamQuery) params.set("team", state.classicsTeamQuery);
+    const res = await apiFetch(`/api/classics?${params.toString()}`);
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || "Failed to load");
+
+    const list = data.classics || [];
+    if (list.length === 0) {
+      container.innerHTML = `<div class="loading-state"><p>No classic matches matched your filters yet.</p></div>`;
+      return;
+    }
+
+    container.innerHTML = list.map((c, idx) => {
+      const cat = escapeHtml(String(c.category || "thriller").replace(/_/g, " ").toUpperCase());
+      return `
+        <div class="classic-card" onclick="openScorecardModal(${Number(c.matchId)})">
+          <div class="classic-card-top">
+            <span class="classic-rank">#${idx + 1} · ${escapeHtml((c.format || "").toUpperCase())}</span>
+            <span class="classic-badge">${cat}</span>
+          </div>
+          <div class="classic-title">${escapeHtml(c.teamAName)} vs ${escapeHtml(c.teamBName)}</div>
+          <div class="classic-scoreline">${escapeHtml(c.scoreline || "")}</div>
+          <div class="classic-result">🏆 <strong>${escapeHtml(c.winnerName)}</strong> won by ${escapeHtml(c.margin)}</div>
+          <div class="classic-footer">
+            <span>⭐ Hero: <strong>${escapeHtml(c.heroName)}</strong></span>
+            <span class="channel-indicator">Scorecard ➔</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (err) {
+    container.innerHTML = `<div class="loading-state"><p>Error loading classics: ${escapeHtml(err.message)}</p></div>`;
+  }
+}
+
+function filterClassicsFormat(fmt, btnEl) {
+  state.classicsFormat = fmt;
+  if (btnEl && btnEl.parentElement) {
+    btnEl.parentElement.querySelectorAll(".filter-pill").forEach(b => b.classList.remove("active"));
+    btnEl.classList.add("active");
+  }
+  loadClassicsVault();
+}
+
+function filterClassicsTeam(val) {
+  state.classicsTeamQuery = val.trim();
+  clearTimeout(state._classicsDebounce);
+  state._classicsDebounce = setTimeout(() => loadClassicsVault(), 300);
 }
