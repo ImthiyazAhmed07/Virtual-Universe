@@ -231,10 +231,25 @@
               <label for="roleSelect">Role</label>
               <select id="roleSelect" onchange="applyPlayerFilters()">
                 <option value="All">All Roles</option>
-                <option value="batter">Batters</option>
-                <option value="bowler">Bowlers</option>
-                <option value="all_rounder">All-Rounders</option>
-                <option value="wicket_keeper">Wicket Keepers</option>
+                <optgroup label="Primary Roles">
+                  <option value="batter">Batters</option>
+                  <option value="bowler">Bowlers</option>
+                  <option value="all_rounder">All-Rounders</option>
+                  <option value="wicket_keeper">Wicket Keepers</option>
+                </optgroup>
+                <optgroup label="Specific Archetypes">
+                  <option value="aggressive">Aggressive Batter</option>
+                  <option value="anchor">Anchor</option>
+                  <option value="finisher">Finisher</option>
+                  <option value="batting_all_rounder">Batting All-Rounder</option>
+                  <option value="balanced_all_rounder">Balanced All-Rounder</option>
+                  <option value="bowling_all_rounder">Bowling All-Rounder</option>
+                  <option value="pace_spearhead">Pace Spearhead</option>
+                  <option value="swing_bowler">Swing Bowler</option>
+                  <option value="death_specialist">Death Specialist</option>
+                  <option value="spinner">Spinner</option>
+                  <option value="mystery_spinner">Mystery Spinner</option>
+                </optgroup>
               </select>
             </div>
 
@@ -287,11 +302,12 @@
                 <option value="All">All Bowling Styles</option>
                 <option value="right_arm_fast">Right-Arm Fast</option>
                 <option value="left_arm_fast">Left-Arm Fast</option>
-                <option value="right_arm_fast_medium">Right-Arm Fast Medium</option>
-                <option value="left_arm_fast_medium">Left-Arm Fast Medium</option>
-                <option value="off_spin">Off Spin</option>
-                <option value="leg_spin">Leg Spin</option>
+                <option value="right_arm_medium">Right-Arm Medium</option>
+                <option value="left_arm_medium">Left-Arm Medium</option>
+                <option value="right_arm_off_spin">Right-Arm Off Spin</option>
+                <option value="right_arm_leg_spin">Right-Arm Leg Spin</option>
                 <option value="left_arm_orthodox">Left-Arm Orthodox</option>
+                <option value="left_arm_wrist_spin">Left-Arm Wrist Spin</option>
                 <option value="mystery_spin">Mystery Spin</option>
               </select>
             </div>
@@ -300,8 +316,8 @@
               <label for="battingStyleSelect">Batting Hand</label>
               <select id="battingStyleSelect" onchange="applyPlayerFilters()">
                 <option value="All">All Batting Hands</option>
-                <option value="right_hand_bat">Right Hand</option>
-                <option value="left_hand_bat">Left Hand</option>
+                <option value="right_hand">Right Hand</option>
+                <option value="left_hand">Left Hand</option>
               </select>
             </div>
 
@@ -327,7 +343,7 @@
           <div class="players-toolbar">
             <div class="search-box">
               <span class="search-icon">🔍</span>
-              <input type="text" id="playerSearchInput" placeholder="Search by player name, nation, or team (e.g. Matthew Botha, South Africa, Sydney Sixers)...">
+              <input type="text" id="playerSearchInput" placeholder="Search by name, role, style, nation, or team (e.g. Matthew Botha, WK, Spinner, Sydney Sixers)...">
             </div>
             <div class="players-toolbar-meta" id="playersResultsMeta"></div>
           </div>

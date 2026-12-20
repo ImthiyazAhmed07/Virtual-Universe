@@ -1308,26 +1308,53 @@ app.get("/api/players", async (req, res) => {
         params.push(Number(search));
         conditions.push(`(name ILIKE $${params.length - 1} OR nationality ILIKE $${params.length - 1} OR id = $${params.length})`);
       } else {
-        // Check if search matches any team name or short_name
-        const teamMatchRes = await query(
-          `SELECT squad, playing_xi FROM teams WHERE name ILIKE $1 OR short_name ILIKE $1 LIMIT 20`,
-          [`%${search}%`]
-        );
-        const searchTeamPids = new Set();
-        for (const tr of teamMatchRes.rows) {
-          if (Array.isArray(tr.squad)) tr.squad.forEach((id) => searchTeamPids.add(Number(id)));
-          if (Array.isArray(tr.playing_xi)) tr.playing_xi.forEach((id) => searchTeamPids.add(Number(id)));
-        }
-
-        params.push(`%${search}%`);
-        const searchParamIdx = params.length;
-
-        if (searchTeamPids.size > 0) {
-          params.push(Array.from(searchTeamPids));
-          const pidsIdx = params.length;
-          conditions.push(`(name ILIKE $${searchParamIdx} OR nationality ILIKE $${searchParamIdx} OR id = ANY($${pidsIdx}::int[]))`);
+        const normQ = search.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+        if (normQ === "wk" || normQ === "keeper" || normQ === "wicket keeper" || normQ === "wicketkeeper") {
+          conditions.push("is_wicket_keeper = true");
+        } else if (normQ === "ar") {
+          conditions.push("archetype IN ('batting_all_rounder', 'balanced_all_rounder', 'bowling_all_rounder')");
         } else {
-          conditions.push(`(name ILIKE $${searchParamIdx} OR nationality ILIKE $${searchParamIdx})`);
+          // Check if search matches any team name or short_name
+          const teamMatchRes = await query(
+            `SELECT squad, playing_xi FROM teams WHERE name ILIKE $1 OR short_name ILIKE $1 LIMIT 20`,
+            [`%${search}%`]
+          );
+          const searchTeamPids = new Set();
+          for (const tr of teamMatchRes.rows) {
+            if (Array.isArray(tr.squad)) tr.squad.forEach((id) => searchTeamPids.add(Number(id)));
+            if (Array.isArray(tr.playing_xi)) tr.playing_xi.forEach((id) => searchTeamPids.add(Number(id)));
+          }
+
+          params.push(`%${search}%`);
+          const searchParamIdx = params.length;
+          params.push(`%${normQ}%`);
+          const normParamIdx = params.length;
+
+          const searchOrs = [
+            `name ILIKE $${searchParamIdx}`,
+            `nationality ILIKE $${searchParamIdx}`,
+            `REPLACE(archetype, '_', ' ') ILIKE $${normParamIdx}`,
+            `REPLACE(batting_style, '_', ' ') ILIKE $${normParamIdx}`,
+            `(bowling_style <> 'none' AND REPLACE(bowling_style, '_', ' ') ILIKE $${normParamIdx})`,
+          ];
+          if (searchTeamPids.size > 0) {
+            params.push(Array.from(searchTeamPids));
+            searchOrs.push(`id = ANY($${params.length}::int[])`);
+          }
+          if (normQ === "batter" || normQ === "batters" || normQ === "batsman" || normQ === "batsmen") {
+            searchOrs.push("archetype IN ('aggressive', 'anchor', 'finisher')");
+          } else if (normQ === "bowler" || normQ === "bowlers") {
+            searchOrs.push("archetype IN ('pace_spearhead', 'swing_bowler', 'death_specialist', 'spinner', 'mystery_spinner')");
+          } else if (normQ === "all rounder" || normQ === "allrounders" || normQ === "allrounder") {
+            searchOrs.push("archetype IN ('batting_all_rounder', 'balanced_all_rounder', 'bowling_all_rounder')");
+          } else if (normQ === "pacer" || normQ === "pacers" || normQ === "fast bowler" || normQ === "fast" || normQ === "pace") {
+            searchOrs.push("(archetype IN ('pace_spearhead', 'swing_bowler', 'death_specialist') OR bowling_style ILIKE '%fast%' OR bowling_style ILIKE '%medium%')");
+          } else if (normQ === "spin" || normQ === "spinner" || normQ === "spinners") {
+            searchOrs.push("(archetype IN ('spinner', 'mystery_spinner') OR bowling_style ILIKE '%spin%' OR bowling_style ILIKE '%orthodox%')");
+          } else if (normQ === "opener" || normQ === "openers") {
+            searchOrs.push("archetype = 'aggressive'");
+          }
+          conditions.push(`(${searchOrs.join(" OR ")})`);
         }
       }
     }
@@ -1360,12 +1387,23 @@ app.get("/api/players", async (req, res) => {
       conditions.push(`archetype = $${params.length}`);
     }
     if (battingStyle && battingStyle !== "All") {
-      params.push(battingStyle);
+      const bs = battingStyle.toLowerCase();
+      const normBat = bs === "right_hand_bat" ? "right_hand" : bs === "left_hand_bat" ? "left_hand" : bs;
+      params.push(normBat);
       conditions.push(`batting_style = $${params.length}`);
     }
     if (bowlingStyle && bowlingStyle !== "All") {
-      params.push(`%${bowlingStyle}%`);
-      conditions.push(`bowling_style ILIKE $${params.length}`);
+      const bowl = bowlingStyle.toLowerCase();
+      if (bowl === "mystery_spin" || bowl === "mystery_spinner") {
+        conditions.push(`(archetype = 'mystery_spinner' OR bowling_style = 'left_arm_wrist_spin')`);
+      } else {
+        const bowlAlias =
+          bowl === "right_arm_fast_medium" ? "right_arm_medium" :
+          bowl === "left_arm_fast_medium" ? "left_arm_medium" :
+          bowl;
+        params.push(`%${bowlAlias}%`);
+        conditions.push(`bowling_style ILIKE $${params.length}`);
+      }
     }
     if (trait && trait !== "All" && TRAIT_COLUMN_MAP[trait]) {
       conditions.push(`${TRAIT_COLUMN_MAP[trait]} = true`);
@@ -1377,14 +1415,18 @@ app.get("/api/players", async (req, res) => {
       else if (ratingTier === "bronze") conditions.push("overall_rating < 70");
     }
     if (role && role !== "All") {
-      if (role === "wicket_keeper") {
+      const r = role.toLowerCase();
+      if (r === "wicket_keeper" || r === "wk") {
         conditions.push("is_wicket_keeper = true");
-      } else if (role === "batter") {
+      } else if (r === "batter" || r === "batsman") {
         conditions.push("archetype IN ('aggressive', 'anchor', 'finisher')");
-      } else if (role === "bowler") {
+      } else if (r === "bowler") {
         conditions.push("archetype IN ('pace_spearhead', 'swing_bowler', 'death_specialist', 'spinner', 'mystery_spinner')");
-      } else if (role === "all_rounder") {
+      } else if (r === "all_rounder" || r === "allrounder") {
         conditions.push("archetype IN ('batting_all_rounder', 'balanced_all_rounder', 'bowling_all_rounder')");
+      } else if (["aggressive", "anchor", "finisher", "batting_all_rounder", "balanced_all_rounder", "bowling_all_rounder", "pace_spearhead", "swing_bowler", "death_specialist", "spinner", "mystery_spinner"].includes(r)) {
+        params.push(r);
+        conditions.push(`archetype = $${params.length}`);
       }
     }
 

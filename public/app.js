@@ -149,7 +149,7 @@ async function safeFetchData(relPath) {
   });
 }
 
-// In-memory cache for all players dataset
+// In-memory cache for all players & teams datasets
 let _staticAllPlayersCache = null;
 async function getStaticAllPlayers() {
   if (_staticAllPlayersCache) return _staticAllPlayersCache;
@@ -164,6 +164,120 @@ async function getStaticAllPlayers() {
     console.warn("Could not load data/players_all.json", err);
   }
   return [];
+}
+
+let _staticTeamsCache = null;
+async function getStaticTeamsList() {
+  if (Array.isArray(state?.teamsList) && state.teamsList.length > 0) return state.teamsList;
+  if (_staticTeamsCache) return _staticTeamsCache;
+  try {
+    const res = await safeFetchData("teams.json");
+    if (res.ok) {
+      const data = await res.json();
+      _staticTeamsCache = Array.isArray(data.teams) ? data.teams : [];
+      return _staticTeamsCache;
+    }
+  } catch (err) {
+    console.warn("Could not load data/teams.json", err);
+  }
+  return [];
+}
+
+const BATTER_ARCHETYPES = new Set(["aggressive", "anchor", "finisher"]);
+const BOWLER_ARCHETYPES = new Set(["pace_spearhead", "swing_bowler", "death_specialist", "spinner", "mystery_spinner"]);
+const ALL_ROUNDER_ARCHETYPES = new Set(["batting_all_rounder", "balanced_all_rounder", "bowling_all_rounder"]);
+const ALL_ARCHETYPES = new Set([...BATTER_ARCHETYPES, ...BOWLER_ARCHETYPES, ...ALL_ROUNDER_ARCHETYPES]);
+
+function normalizeSearchToken(s) {
+  return String(s || "").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function normalizeBattingStyle(style) {
+  const s = String(style || "").trim().toLowerCase();
+  if (s === "right_hand_bat") return "right_hand";
+  if (s === "left_hand_bat") return "left_hand";
+  return s;
+}
+
+function matchesBowlingStyle(player, bowlingStyle) {
+  const bs = String(bowlingStyle || "").trim().toLowerCase();
+  if (!bs || bs === "all") return true;
+  const pStyle = String(player.bowlingStyle || "").toLowerCase();
+  const pArch = String(player.archetype || "").toLowerCase();
+  if (bs === "mystery_spin" || bs === "mystery_spinner") {
+    return pArch === "mystery_spinner" || pStyle === "left_arm_wrist_spin";
+  }
+  if (bs === "right_arm_fast_medium") return pStyle === "right_arm_medium";
+  if (bs === "left_arm_fast_medium") return pStyle === "left_arm_medium";
+  if (bs === "off_spin") return pStyle.includes("off_spin");
+  if (bs === "leg_spin") return pStyle.includes("leg_spin");
+  return pStyle === bs || pStyle.includes(bs);
+}
+
+function matchesRoleFilter(player, role) {
+  const r = String(role || "").trim().toLowerCase();
+  if (!r || r === "all") return true;
+  const arch = String(player.archetype || "").toLowerCase();
+  if (r === "wicket_keeper" || r === "wk") return Boolean(player.isWicketKeeper);
+  if (r === "batter" || r === "batsman") return BATTER_ARCHETYPES.has(arch);
+  if (r === "bowler") return BOWLER_ARCHETYPES.has(arch);
+  if (r === "all_rounder" || r === "allrounder") return ALL_ROUNDER_ARCHETYPES.has(arch);
+  if (ALL_ARCHETYPES.has(r)) return arch === r;
+  return arch.includes(r);
+}
+
+function matchesPlayerSearch(player, rawSearch) {
+  const q = rawSearch.trim().toLowerCase();
+  if (!q) return true;
+  if (/^\d+$/.test(q) && Number(player.id) === Number(q)) return true;
+
+  const normQ = normalizeSearchToken(q);
+  const arch = String(player.archetype || "").toLowerCase();
+
+  // Exact short role abbreviations shouldn't flood results with unrelated substring matches
+  if (normQ === "wk" || normQ === "keeper" || normQ === "wicket keeper" || normQ === "wicketkeeper") {
+    return Boolean(player.isWicketKeeper);
+  }
+  if (normQ === "ar") {
+    return ALL_ROUNDER_ARCHETYPES.has(arch);
+  }
+
+  const n = (player.name || "").toLowerCase();
+  const c = (player.country || "").toLowerCase();
+  const nat = (player.nationality || "").toLowerCase();
+  const t = (player.teams || []).some((tm) => String(tm).toLowerCase().includes(q));
+  if (n.includes(q) || c.includes(q) || nat.includes(q) || t) return true;
+
+  const archNorm = normalizeSearchToken(arch);
+  const batNorm = normalizeSearchToken(player.battingStyle);
+  const bowlNorm = normalizeSearchToken(player.bowlingStyle);
+
+  if (archNorm.includes(normQ) || batNorm.includes(normQ) || (bowlNorm && bowlNorm !== "none" && bowlNorm.includes(normQ))) {
+    return true;
+  }
+
+  // Friendly role/style keyword aliases
+  if ((normQ === "batter" || normQ === "batters" || normQ === "batsman" || normQ === "batsmen") && BATTER_ARCHETYPES.has(arch)) {
+    return true;
+  }
+  if ((normQ === "bowler" || normQ === "bowlers") && BOWLER_ARCHETYPES.has(arch)) {
+    return true;
+  }
+  if ((normQ === "all rounder" || normQ === "allrounders" || normQ === "allrounder") && ALL_ROUNDER_ARCHETYPES.has(arch)) {
+    return true;
+  }
+  if ((normQ === "pacer" || normQ === "pacers" || normQ === "fast bowler" || normQ === "fast" || normQ === "pace") &&
+      (arch === "pace_spearhead" || arch === "swing_bowler" || arch === "death_specialist" || bowlNorm.includes("fast") || bowlNorm.includes("medium"))) {
+    return true;
+  }
+  if ((normQ === "spin" || normQ === "spinner" || normQ === "spinners") &&
+      (arch === "spinner" || arch === "mystery_spinner" || bowlNorm.includes("spin") || bowlNorm.includes("orthodox"))) {
+    return true;
+  }
+  if ((normQ === "opener" || normQ === "openers") && arch === "aggressive") {
+    return true;
+  }
+  return false;
 }
 
 function makeJsonResponse(data, status = 200) {
@@ -476,9 +590,10 @@ async function staticApiRouter(endpoint, options = {}) {
   if (endpoint.startsWith("/api/players")) {
     try {
       const u = new URL("http://dummy" + endpoint);
-      const search = (u.searchParams.get("search") || "").trim().toLowerCase();
+      const search = (u.searchParams.get("search") || "").trim();
       const country = u.searchParams.get("country");
       const team = u.searchParams.get("team");
+      const archetype = u.searchParams.get("archetype");
       const role = u.searchParams.get("role");
       const tier = u.searchParams.get("tier");
       const trait = u.searchParams.get("trait");
@@ -489,38 +604,62 @@ async function staticApiRouter(endpoint, options = {}) {
       const limit = Math.max(1, Number(u.searchParams.get("limit")) || 36);
 
       const all = await getStaticAllPlayers();
-      let filtered = all.filter(p => {
-        if (search) {
-          const n = (p.name || "").toLowerCase();
-          const c = (p.country || "").toLowerCase();
-          const nat = (p.nationality || "").toLowerCase();
-          const t = (p.teams || []).some(tm => tm.toLowerCase().includes(search));
-          if (!n.includes(search) && !c.includes(search) && !nat.includes(search) && !t) return false;
+      let resolvedTeamName = null;
+      if (team && team !== "All") {
+        if (/^\d+$/.test(team)) {
+          const teams = await getStaticTeamsList();
+          const matchTeam = teams.find((tm) => Number(tm.id) === Number(team));
+          resolvedTeamName = matchTeam ? matchTeam.name.toLowerCase() : "__NO_MATCH__";
+        } else {
+          resolvedTeamName = team.trim().toLowerCase();
         }
-        if (country && country !== "All" && p.country !== country) return false;
-        if (team && team !== "All" && !(p.teams || []).includes(team)) return false;
-        if (role && role !== "All") {
-          const arch = (p.archetype || "").toLowerCase();
-          if (role === "batter" && !arch.includes("batting") && !arch.includes("batter") && !arch.includes("aggressive") && !arch.includes("defensive") && !arch.includes("anchor") && !arch.includes("orthodox")) return false;
-          if (role === "bowler" && !arch.includes("bowling") && !arch.includes("pacer") && !arch.includes("spinner") && !arch.includes("express")) return false;
-          if (role === "all_rounder" && !arch.includes("all_rounder")) return false;
-          if (role === "wicket_keeper" && !p.isWicketKeeper) return false;
+      }
+
+      const normBatStyle = battingStyle && battingStyle !== "All" ? normalizeBattingStyle(battingStyle) : null;
+      const normCountry = country && country !== "All" ? country.trim().toLowerCase() : null;
+      const normArch = archetype && archetype !== "All" ? archetype.trim().toLowerCase() : null;
+
+      let filtered = all.filter((p) => {
+        if (search && !matchesPlayerSearch(p, search)) return false;
+        if (normCountry) {
+          const pCountry = (p.country || "").toLowerCase();
+          const pNat = (p.nationality || "").toLowerCase();
+          if (pCountry !== normCountry && !pNat.includes(normCountry)) return false;
         }
-        if (tier && tier !== "All" && p.tier !== tier) return false;
+        if (resolvedTeamName) {
+          if (resolvedTeamName === "__NO_MATCH__") return false;
+          const matchesTm = (p.teams || []).some((tm) => {
+            const tmLow = String(tm).toLowerCase();
+            return /^\d+$/.test(team) ? tmLow === resolvedTeamName : tmLow.includes(resolvedTeamName);
+          });
+          if (!matchesTm) return false;
+        }
+        if (normArch && String(p.archetype || "").toLowerCase() !== normArch) return false;
+        if (role && role !== "All" && !matchesRoleFilter(p, role)) return false;
+        if (tier && tier !== "All") {
+          const ovr = Number(p.overallRating || 0);
+          if (tier === "elite" && ovr < 80) return false;
+          if (tier === "gold" && (ovr < 75 || ovr >= 80)) return false;
+          if (tier === "silver" && (ovr < 70 || ovr >= 75)) return false;
+          if (tier === "bronze" && ovr >= 70) return false;
+        }
         if (trait && trait !== "All" && (!p.traits || !p.traits[trait])) return false;
-        if (battingStyle && battingStyle !== "All" && p.battingStyle !== battingStyle) return false;
-        if (bowlingStyle && bowlingStyle !== "All" && p.bowlingStyle !== bowlingStyle) return false;
+        if (normBatStyle && normalizeBattingStyle(p.battingStyle) !== normBatStyle) return false;
+        if (bowlingStyle && bowlingStyle !== "All" && !matchesBowlingStyle(p, bowlingStyle)) return false;
         return true;
       });
 
-      // Sorting
+      // Sorting (with overallRating tie-breaker)
       filtered.sort((a, b) => {
-        if (sort === "runs") return (b.stats.runs || 0) - (a.stats.runs || 0);
-        if (sort === "wickets") return (b.stats.wickets || 0) - (a.stats.wickets || 0);
-        if (sort === "batting_rating") return (b.battingRating || 0) - (a.battingRating || 0);
-        if (sort === "bowling_rating") return (b.bowlingRating || 0) - (a.bowlingRating || 0);
-        if (sort === "name") return a.name.localeCompare(b.name);
-        return (b.overallRating || 0) - (a.overallRating || 0);
+        let diff = 0;
+        if (sort === "runs") diff = (b.stats?.runs || 0) - (a.stats?.runs || 0);
+        else if (sort === "wickets") diff = (b.stats?.wickets || 0) - (a.stats?.wickets || 0);
+        else if (sort === "centuries") diff = (b.stats?.hundreds || 0) - (a.stats?.hundreds || 0);
+        else if (sort === "fifties") diff = (b.stats?.fifties || 0) - (a.stats?.fifties || 0);
+        else if (sort === "batting" || sort === "batting_rating") diff = (b.battingRating || 0) - (a.battingRating || 0);
+        else if (sort === "bowling" || sort === "bowling_rating") diff = (b.bowlingRating || 0) - (a.bowlingRating || 0);
+        else if (sort === "name") return a.name.localeCompare(b.name);
+        return diff !== 0 ? diff : (b.overallRating || 0) - (a.overallRating || 0);
       });
 
       const total = filtered.length;
@@ -1523,7 +1662,10 @@ function resetPlayerFilters() {
   loadPlayers();
 }
 
+let _playersRequestId = 0;
+
 async function loadPlayers() {
+  const reqId = ++_playersRequestId;
   const grid = document.getElementById("playersGrid");
   grid.innerHTML = `<div class="loading-state" style="grid-column: 1 / -1;"><div class="spinner"></div><p>Searching player database...</p></div>`;
 
@@ -1543,8 +1685,10 @@ async function loadPlayers() {
     if (state.playerBattingStyleFilter !== "All") params.append("battingStyle", state.playerBattingStyleFilter);
 
     const res = await apiFetch(`/api/players?${params.toString()}`, { signal: AbortSignal.timeout(8000) });
+    if (reqId !== _playersRequestId) return;
     if (!res.ok) throw new Error(`HTTP error ${res.status}`);
     const data = await res.json();
+    if (reqId !== _playersRequestId) return;
     if (!data.success) throw new Error(data.error);
 
     state.playersTotalPages = data.totalPages || 1;
@@ -1557,6 +1701,7 @@ async function loadPlayers() {
     renderPlayers(data.players || []);
     renderPagination(data.page, data.totalPages);
   } catch (err) {
+    if (reqId !== _playersRequestId) return;
     console.error("Error loading players:", err);
     grid.innerHTML = `<div class="loading-state" style="grid-column: 1 / -1;"><p>Failed to load players: ${err.message}</p></div>`;
   }
