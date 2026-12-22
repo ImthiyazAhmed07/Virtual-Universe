@@ -3270,17 +3270,25 @@ function renderStandingsTable(rows, title = "", qualifyCount = 4) {
   }
 
   const tourneyData = state.activeTournamentData || {};
+  const tMeta = tourneyData.tournament || {};
+  const isWtcTourney = Boolean(
+    tourneyData.isWtc ||
+    String(tMeta.id || "").toUpperCase() === "WTC" ||
+    /world test championship/i.test(String(tMeta.name || ""))
+  );
   const isTestTourney = Boolean(
+    isWtcTourney ||
     tourneyData.isTestTourney ||
     tourneyData.isTest ||
-    (tourneyData.tournament && tourneyData.tournament.type === "test_match")
+    tMeta.type === "test_match"
   );
+  const effectiveQualify = isWtcTourney ? (tourneyData.qualifyCount || 2) : qualifyCount;
 
   return `
     ${title ? `
-      <div style="font-family: var(--font-heading); font-size: 15px; font-weight: 700; color: var(--accent-gold); margin: 14px 0 8px 0; display: flex; align-items: center; justify-content: space-between;">
+      <div style="font-family: var(--font-heading); font-size: 15px; font-weight: 700; color: var(--accent-gold); margin: 14px 0 8px 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
         <span>${title}</span>
-        <span style="font-size: 11px; color: var(--text-muted); font-weight: normal;">Top ${qualifyCount} qualify for next round</span>
+        <span style="font-size: 11px; color: var(--text-muted); font-weight: normal;">${isWtcTourney ? `ICC WTC Rules: W=12 • T=6 • D/NR=4 • L=0 • Ranked by PCT% • Top ${effectiveQualify} qualify for Final` : `Top ${effectiveQualify} qualify for next round`}</span>
       </div>
     ` : ""}
     <div style="overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 20px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle);">
@@ -3292,18 +3300,24 @@ function renderStandingsTable(rows, title = "", qualifyCount = 4) {
             <th style="text-align: center;">P</th>
             <th style="text-align: center;">W</th>
             <th style="text-align: center;">L</th>
-            <th style="text-align: center;">D/T</th>
+            <th style="text-align: center;">${isWtcTourney ? "D / T" : "D/T"}</th>
             <th style="text-align: right;">PTS</th>
-            <th style="text-align: right;">${isTestTourney ? "QUOT" : "NRR"}</th>
+            <th style="text-align: right;">${isWtcTourney ? "PCT%" : isTestTourney ? "QUOT" : "NRR"}</th>
             <th style="text-align: center;">Recent Form</th>
           </tr>
         </thead>
         <tbody>
           ${rows.map((t, idx) => {
-            const isQual = Boolean(t.isQualified !== undefined ? t.isQualified : (idx < qualifyCount));
+            const isQual = Boolean(t.isQualified !== undefined ? t.isQualified : (idx < effectiveQualify));
             let rateVal = "0.000";
             let rateColor = "var(--text-muted)";
-            if (isTestTourney) {
+            if (isWtcTourney) {
+              const pVal = typeof t.pct === "number"
+                ? t.pct
+                : (t.played > 0 ? ((Number(t.points) || 0) / (t.played * 12)) * 100 : 0);
+              rateVal = `${pVal.toFixed(2)}%`;
+              rateColor = pVal >= 60 ? "var(--accent-green)" : pVal >= 45 ? "var(--accent-gold)" : "var(--accent-crimson)";
+            } else if (isTestTourney) {
               const q = typeof t.quotient === "number" ? t.quotient : parseFloat(t.quotient || 1);
               rateVal = q.toFixed(3);
               rateColor = "var(--accent-gold)";
@@ -3417,7 +3431,7 @@ function renderTourneySubView() {
           html += renderStandingsTable(gRows, `${state.tourneyActiveGroup} Standings`, 2);
         }
       } else {
-        html += renderStandingsTable(data.standings, "Official Standings Table", 4);
+        html += renderStandingsTable(data.standings, "Official Standings Table", data.qualifyCount || (data.isWtc ? 2 : 4));
       }
     }
 

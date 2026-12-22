@@ -136,7 +136,7 @@ const TRAIT_COLUMN_MAP = {
 // -----------------------------------------------------------------------------
 // Tournament Standings Engine (Groups & Super Stages)
 // -----------------------------------------------------------------------------
-function computeStandingsFromMatches(teams, matches, inningsRows, isTest, matchFormatMap) {
+function computeStandingsFromMatches(teams, matches, inningsRows, isTest, matchFormatMap, isWtc = false) {
   const allowedIds = new Set(teams.map((t) => Number(t.id)));
   const allowedNames = new Set(teams.map((t) => t.name.toLowerCase().trim()));
   const isAllowed = (id, name) =>
@@ -182,6 +182,7 @@ function computeStandingsFromMatches(teams, matches, inningsRows, isTest, matchF
         wicketsTaken: 0,
         nrr: 0.0,
         quotient: 1.0,
+        pct: 0.0,
         form: [],
       };
       statsMap.set(id, existing);
@@ -209,11 +210,11 @@ function computeStandingsFromMatches(teams, matches, inningsRows, isTest, matchF
     const isNoResult = /no result|abandon/i.test(m.result_description || "");
 
     if (isNoResult) {
-      if (teamA) { teamA.noResult++; teamA.points += 1; teamA.form.push("NR"); }
-      if (teamB) { teamB.noResult++; teamB.points += 1; teamB.form.push("NR"); }
+      if (teamA) { teamA.noResult++; teamA.points += (isWtc ? 4 : 1); teamA.form.push("NR"); }
+      if (teamB) { teamB.noResult++; teamB.points += (isWtc ? 4 : 1); teamB.form.push("NR"); }
     } else if (isTie) {
-      if (teamA) { teamA.tied++; teamA.points += 1; teamA.form.push("T"); }
-      if (teamB) { teamB.tied++; teamB.points += 1; teamB.form.push("T"); }
+      if (teamA) { teamA.tied++; teamA.points += (isWtc ? 6 : 1); teamA.form.push("T"); }
+      if (teamB) { teamB.tied++; teamB.points += (isWtc ? 6 : 1); teamB.form.push("T"); }
     } else if (isDraw && isTest) {
       if (teamA) { teamA.draws++; teamA.points += 4; teamA.form.push("D"); }
       if (teamB) { teamB.draws++; teamB.points += 4; teamB.form.push("D"); }
@@ -315,9 +316,16 @@ function computeStandingsFromMatches(teams, matches, inningsRows, isTest, matchF
     }
   }
 
+  if (isWtc) {
+    for (const t of statsMap.values()) {
+      t.pct = t.played > 0 ? parseFloat(((t.points / (t.played * 12)) * 100).toFixed(2)) : 0;
+    }
+  }
+
   return Array.from(statsMap.values())
     .filter((s) => isAllowed(s.id, s.name))
     .sort((a, b) => {
+      if (isWtc && Math.abs((b.pct || 0) - (a.pct || 0)) > 0.0001) return (b.pct || 0) - (a.pct || 0);
       if (b.points !== a.points) return b.points - a.points;
       if (b.won !== a.won) return b.won - a.won;
       if (isTest) {
@@ -340,6 +348,7 @@ function computeStandingsFromMatches(teams, matches, inningsRows, isTest, matchF
       tied: s.tied,
       noResult: s.noResult,
       points: s.points,
+      pct: isWtc ? (s.pct || 0) : undefined,
       nrr: typeof s.nrr === "number" ? (s.nrr >= 0 ? `+${s.nrr.toFixed(3)}` : s.nrr.toFixed(3)) : (s.nrr || "+0.000"),
       quotient: typeof s.quotient === "number" ? s.quotient.toFixed(3) : (s.quotient || "1.000"),
       form: s.form.join(" ") || "-",
@@ -352,7 +361,8 @@ async function computeTournamentStandingsData(tourneyId) {
 
   const tourneyRes = await query("SELECT * FROM tournaments WHERE UPPER(id) = $1 LIMIT 1", [cleanId]);
   const tourney = tourneyRes.rows[0];
-  const isTest = tourney ? tourney.type === "test_match" : false;
+  const isWtc = cleanId === "WTC" || cleanId.startsWith("WTC_") || cleanId.startsWith("WTC-") || /world test championship/i.test(tourney?.name || "");
+  const isTest = (tourney ? tourney.type === "test_match" : false) || isWtc;
 
   // Standings config from DB
   let config = {
@@ -692,20 +702,24 @@ async function computeTournamentStandingsData(tourneyId) {
       leagueK = Math.max(...regularTeams);
     }
 
-    const roundRobinMatches = [];
-    const currentCounts = new Map();
-    for (const m of completedMatches) {
-      const aCount = currentCounts.get(m.team_a_id) || 0;
-      const bCount = currentCounts.get(m.team_b_id) || 0;
-      if (aCount < leagueK && bCount < leagueK) {
-        currentCounts.set(m.team_a_id, aCount + 1);
-        currentCounts.set(m.team_b_id, bCount + 1);
-        roundRobinMatches.push(m);
+    let roundRobinMatches = [];
+    if (isWtc) {
+      roundRobinMatches = [...completedMatches];
+    } else {
+      const currentCounts = new Map();
+      for (const m of completedMatches) {
+        const aCount = currentCounts.get(m.team_a_id) || 0;
+        const bCount = currentCounts.get(m.team_b_id) || 0;
+        if (aCount < leagueK && bCount < leagueK) {
+          currentCounts.set(m.team_a_id, aCount + 1);
+          currentCounts.set(m.team_b_id, bCount + 1);
+          roundRobinMatches.push(m);
+        }
       }
     }
 
-    overallRows = computeStandingsFromMatches(allTeams, roundRobinMatches, inningsRes.rows, isTest, matchFormatMap);
-    const defaultQualify = config.qualifyCount ?? 4;
+    overallRows = computeStandingsFromMatches(allTeams, roundRobinMatches, inningsRes.rows, isTest, matchFormatMap, isWtc);
+    const defaultQualify = isWtc ? (config.qualifyCount || 2) : (config.qualifyCount ?? 4);
     overallRows.forEach((r, idx) => {
       r.isQualified = idx < defaultQualify;
     });
@@ -732,6 +746,8 @@ async function computeTournamentStandingsData(tourneyId) {
     : overallRows;
 
   return {
+    isWtc,
+    qualifyCount: isWtc ? (config.qualifyCount || 2) : (config.qualifyCount ?? 4),
     standings: primaryStandings,
     hasGroups: Boolean(config.groupsEnabled && uniqueGroups.length > 0),
     groups: uniqueGroups,
@@ -3190,11 +3206,13 @@ app.get("/api/tournaments/:id", async (req, res) => {
       const isNoResult = /no result|abandon/i.test(m.result_description || "");
 
       if (isNoResult) {
-        tA.noResult++; tA.points += 1;
-        tB.noResult++; tB.points += 1;
+        const nrP = standingsData.isWtc ? 4 : 1;
+        tA.noResult++; tA.points += nrP;
+        tB.noResult++; tB.points += nrP;
       } else if (isTie) {
-        tA.tied++; tA.points += 1;
-        tB.tied++; tB.points += 1;
+        const tieP = standingsData.isWtc ? 6 : 1;
+        tA.tied++; tA.points += tieP;
+        tB.tied++; tB.points += tieP;
       } else if (isDraw && isTestTourney) {
         tA.draws++; tA.points += 4;
         tB.draws++; tB.points += 4;
@@ -3236,6 +3254,8 @@ app.get("/api/tournaments/:id", async (req, res) => {
       tournament: tourney || { id: tourneyId, name: tourneyId, season: "1", type: "short" },
       matchesCount: totalCompletedMatches,
       isTest: isTestTourney,
+      isWtc: Boolean(standingsData.isWtc),
+      qualifyCount: standingsData.qualifyCount || (standingsData.isWtc ? 2 : 4),
       hasGroups: standingsData.hasGroups,
       groups: standingsData.groups,
       groupRows: standingsData.groupRows,
